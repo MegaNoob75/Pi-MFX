@@ -107,3 +107,17 @@ release task and was not completed by this static source review.
 If you believe Pi-MFX ships something it should not, or credits something
 incorrectly, open an issue. Licensing mistakes are treated as bugs and fixed
 rather than argued about.
+
+## Recorder loudness analysis
+
+Optional `libebur128` is linked from the system package for integrated loudness
+and true-peak analysis. Its upstream license is MIT. The installer requests
+`libebur128-dev`; CMake exposes analysis only when the library is found.
+Upstream: https://github.com/jiixyj/libebur128
+
+## Recorder pitch and time processing
+
+Optional SoundTouch is dynamically linked from the system package; its library
+license is LGPL 2.1. Pi-MFX does not vendor its source or replace its license.
+The installer requests `libsoundtouch-dev`; CMake enables pitch/stretch when it
+is found. Upstream source and license: https://www.surina.net/soundtouch/readme.html

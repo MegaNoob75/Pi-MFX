@@ -489,7 +489,7 @@ bool presetActionAllowed(const std::string& action) {
         "backingNext", "backingView", "looperRecord", "looperToggle", "looperPlay",
         "looperPlayStop", "looperOverdub", "looperStop", "looperRestart", "looperMute",
         "looperUndo", "looperRedo", "looperView", "recorderToggle",
-        "recorderStop", "recorderView", "drumToggle", "drumFill", "drumVariationNext",
+        "recorderStop", "recorderView", "recorderPlayPause", "recorderUndo", "recorderRedo", "recorderLoop", "recorderRetry", "recorderPunch", "recorderNextTake", "recorderAutomationControl", "drumToggle", "drumFill", "drumVariationNext",
         "drumVariationPrevious", "drumPatternNext", "drumPatternPrevious", "drumView",
         "navigate", "select"
     };
@@ -1153,8 +1153,11 @@ void Engine::processAudio(const float* const* inputs, unsigned inputChannels,
         static_cast<uint32_t>(outputSafety_.transitionState()), std::memory_order_relaxed);
 
     const bool transportEnabled = transportEnabled_.load(std::memory_order_acquire);
-    const TransportBlock transportBlock = transportEnabled
+    TransportBlock transportBlock = transportEnabled
         ? transport_.beginAudioBlock(frames) : TransportBlock{};
+    if (recorder_ && recorderEnabled_.load(std::memory_order_relaxed))
+        recorder_->synchronizeTransport(transportBlock, frames);
+    transport_.followRecorder(recorder_ && recorderEnabled_.load() && (recorder_->playing() || recorder_->recording()) ? &transportBlock : nullptr, frames);
 
     Chain* chain = activeChain_.load(std::memory_order_acquire);
     uint32_t workerTransitions = 0;
@@ -1193,6 +1196,9 @@ void Engine::processAudio(const float* const* inputs, unsigned inputChannels,
     guitarInputRms_.store(frames > 0
         ? static_cast<float>(std::sqrt(selectedSquares / frames)) : 0.0f,
         std::memory_order_relaxed);
+    if (recorder_ && recorderEnabled_.load() && inputChannels > 0) {
+        const float* raw = inputs[guitar]; recorder_->observeSource(MultitrackRecorder::Source::Raw, &raw, 1, frames);
+    }
     if (recorderCapturing && inputChannels > 0) {
         const float* rawInput = inputs[guitar];
         recorder_->captureSource(MultitrackRecorder::Source::Raw, &rawInput, 1, frames);
@@ -1230,6 +1236,8 @@ void Engine::processAudio(const float* const* inputs, unsigned inputChannels,
             recorder_->captureSource(MultitrackRecorder::Source::Processed,
                 reinterpret_cast<const float* const*>(outputs), outputChannels, frames);
         }
+        if (recorder_ && recorderEnabled_.load() && !recorder_->monitorInput())
+            for (unsigned channel = 0; channel < outputChannels; ++channel) std::fill(outputs[channel], outputs[channel] + frames, 0.f);
         applyPresetTransition(outputs, outputChannels, frames);
         looper_->process(reinterpret_cast<const float* const*>(outputs), outputChannels,
                          outputs, outputChannels, frames,
@@ -1237,14 +1245,16 @@ void Engine::processAudio(const float* const* inputs, unsigned inputChannels,
         if (transportEnabled) {
             for (unsigned channel = 0; channel < outputChannels; ++channel) {
                 for (unsigned frame = 0; frame < frames; ++frame) {
-                    outputs[channel][frame] += transport_.metronomeSample(transportBlock, frame);
+                    const float click = transport_.metronomeSample(transportBlock, frame);
+                    outputs[channel][frame] += recorder_ && recorderEnabled_.load() ? recorder_->metronomeSample(transportBlock, frame, click) : click;
                 }
             }
         }
         if (backingEnabled_.load(std::memory_order_relaxed)) {
             backing_->render(outputs, outputChannels, frames,
                 recorderCapturing ? recorderBackingPointers_.data() : nullptr,
-                recorderCapturing ? static_cast<unsigned>(recorderBackingPointers_.size()) : 0);
+                recorderCapturing ? static_cast<unsigned>(recorderBackingPointers_.size()) : 0,
+                recorderOwnsBacking_.load() && recorder_ ? recorder_->backingOffset(frames) : 0);
             if (recorderCapturing) recorder_->captureSource(MultitrackRecorder::Source::Backing,
                 reinterpret_cast<const float* const*>(recorderBackingPointers_.data()),
                 static_cast<unsigned>(recorderBackingPointers_.size()), frames);
@@ -1411,10 +1421,14 @@ void Engine::processAudio(const float* const* inputs, unsigned inputChannels,
         }
     }
     outputGain_.store(target, std::memory_order_relaxed);
+    if (recorder_ && recorderEnabled_.load())
+        recorder_->observeSource(MultitrackRecorder::Source::Processed, reinterpret_cast<const float* const*>(outputs), outputChannels, frames);
     if (recorderCapturing) {
         recorder_->captureSource(MultitrackRecorder::Source::Processed,
             reinterpret_cast<const float* const*>(outputs), outputChannels, frames);
     }
+    if (recorder_ && recorderEnabled_.load() && !recorder_->monitorInput())
+        for (unsigned channel = 0; channel < outputChannels; ++channel) std::fill(outputs[channel], outputs[channel] + frames, 0.f);
     applyPresetTransition(outputs, outputChannels, frames);
     looper_->process(reinterpret_cast<const float* const*>(rendered->data()), channels,
                      outputs, outputChannels, frames,
@@ -1422,14 +1436,16 @@ void Engine::processAudio(const float* const* inputs, unsigned inputChannels,
     if (transportEnabled) {
         for (unsigned channel = 0; channel < outputChannels; ++channel) {
             for (unsigned frame = 0; frame < frames; ++frame) {
-                outputs[channel][frame] += transport_.metronomeSample(transportBlock, frame);
+                const float click = transport_.metronomeSample(transportBlock, frame);
+                    outputs[channel][frame] += recorder_ && recorderEnabled_.load() ? recorder_->metronomeSample(transportBlock, frame, click) : click;
             }
         }
     }
     if (backingEnabled_.load(std::memory_order_relaxed)) {
         backing_->render(outputs, outputChannels, frames,
             recorderCapturing ? recorderBackingPointers_.data() : nullptr,
-            recorderCapturing ? static_cast<unsigned>(recorderBackingPointers_.size()) : 0);
+            recorderCapturing ? static_cast<unsigned>(recorderBackingPointers_.size()) : 0,
+                recorderOwnsBacking_.load() && recorder_ ? recorder_->backingOffset(frames) : 0);
         if (recorderCapturing) recorder_->captureSource(MultitrackRecorder::Source::Backing,
             reinterpret_cast<const float* const*>(recorderBackingPointers_.data()),
             static_cast<unsigned>(recorderBackingPointers_.size()), frames);
@@ -5308,7 +5324,7 @@ void Engine::runAction(const ActionRequest& incoming) {
         return;
     }
     if (isContinuousKind(request.kind) && !request.fromPresetBind
-        && request.action != "setParameter") {
+        && request.action != "setParameter" && request.action != "recorderAutomationControl") {
         return;
     }
 
@@ -5352,6 +5368,14 @@ void Engine::runAction(const ActionRequest& incoming) {
         && request.action != "looperView"
         && request.action != "recorderToggle"
         && request.action != "recorderStop"
+        && request.action != "recorderPlayPause"
+        && request.action != "recorderUndo"
+        && request.action != "recorderRedo"
+        && request.action != "recorderLoop"
+        && request.action != "recorderPunch"
+        && request.action != "recorderNextTake"
+        && request.action != "recorderAutomationControl"
+        && request.action != "recorderRetry"
         && request.action != "recorderView"
         && request.action != "drumToggle"
         && request.action != "drumFill"
@@ -5566,13 +5590,42 @@ void Engine::runAction(const ActionRequest& incoming) {
     } else if (request.action.rfind("recorder", 0) == 0 && recorder_) {
         if (request.action == "recorderView") {
             notifyUiView("recorder");
-        } else {
+        } else if (request.action == "recorderUndo" || request.action == "recorderRedo") {
+            recorderCommand(request.action == "recorderUndo" ? "undo" : "redo", Json::object(), error);
+        } else if (request.action == "recorderPlayPause") {
+            recorderCommand(recorder_->playing() ? "playback/pause" : "playback/play", Json::object(), error);
+        } else if (request.action == "recorderAutomationControl") {
+            recorder_->automationControl(std::clamp(request.value, 0.f, 1.f), error);
+        } else if (request.action == "recorderRetry") {
+            recorderCommand("record/retry", Json::object(), error);
+        } else if (request.action == "recorderPunch") {
+            const auto state = recorder_->state(); const auto settings = state["settings"];
+            if (settings["punchEnd"].asInt64() <= settings["punchStart"].asInt64()) error = "set the recorder punch range first";
+            else recorderCommand("record/start", Json::object({{"mode", "replace"}, {"overdub", true}, {"keepTakes", true}, {"rangeStart", settings["punchStart"]}, {"rangeEnd", settings["punchEnd"]}}), error);
+        } else if (request.action == "recorderNextTake") {
+            const auto state = recorder_->state(); const auto controlTrack = state["settings"]["controlTrack"].asString(); Json selectedTrack;
+            for (const auto& track : state["tracks"].items()) if ((!controlTrack.empty() && track["id"].asString() == controlTrack) || (controlTrack.empty() && track["armed"].asBool())) { selectedTrack = track; break; }
+            Json chosen;
+            for (const auto& clip : selectedTrack["clips"].items()) if (!clip["takeGroup"].asString().empty() && !clip["muted"].asBool()) { chosen = clip; break; }
+            if (!chosen.isObject()) for (const auto& clip : selectedTrack["clips"].items()) if (!clip["takeGroup"].asString().empty()) { chosen = clip; break; }
+            std::vector<Json> takes;
+            for (const auto& clip : selectedTrack["clips"].items()) if (!chosen["takeGroup"].asString().empty() && clip["takeGroup"].asString() == chosen["takeGroup"].asString()) takes.push_back(clip);
+            std::sort(takes.begin(), takes.end(), [](const Json& a, const Json& b) { return a["takeLane"].asInt() < b["takeLane"].asInt(); });
+            if (takes.size() < 2) error = "the controller track needs at least two takes";
+            else for (size_t i = 0; i < takes.size(); ++i) if (takes[i]["id"].asString() == chosen["id"].asString()) {
+                recorderCommand("production/take-choose", Json::object({{"id", takes[(i + 1) % takes.size()]["id"]}, {"projectId", state["projectId"]}, {"revision", state["revision"]}}), error); break;
+            }
+        } else if (request.action == "recorderLoop") {
+            const Json state = recorder_->state();
+            recorderCommand("project/settings", Json::object({{"loopEnabled", !state["settings"]["loopEnabled"].asBool()}}), error);
+        } else if (request.action == "recorderStop" || request.action == "recorderToggle") {
             const bool active = recorder_->recording();
             const std::string command = request.action == "recorderStop"
-                ? "record/stop" : active ? "record/stop" : "record/start";
+                ? "playback/stop" : active ? "playback/stop" : "record/start";
             recorderCommand(command, Json::object(), error);
             refreshLeds();
-        }
+        } else error = "unsupported recorder control";
+        refreshLeds();
     } else if (request.action.rfind("drum", 0) == 0 && drums_) {
         if (request.action == "drumView") {
             notifyUiView("drums");
@@ -5727,6 +5780,22 @@ void Engine::refreshLeds() {
                 const bool active = recorder_->recording();
                 state.on = control.binding.action == "recorderStop" ? !active : active;
                 colourRole = active ? "danger" : "utility";
+                const Json recorderState = recorder_->state(false);
+                if (control.binding.action == "recorderPlayPause") { state.on = recorder_->playing(); colourRole = "utility"; }
+                else if (control.binding.action == "recorderUndo") { state.on = recorderState[active ? "canLayerUndo" : "canUndo"].asBool(); colourRole = "utility"; }
+                else if (control.binding.action == "recorderRedo") { state.on = recorderState[active ? "canLayerRedo" : "canRedo"].asBool(); colourRole = "utility"; }
+                else if (control.binding.action == "recorderLoop") { state.on = recorderState["settings"]["loopEnabled"].asBool(); colourRole = "utility"; }
+                else if (control.binding.action == "recorderPunch") { state.on = active || recorderState["settings"]["punchEnd"].asInt64() > recorderState["settings"]["punchStart"].asInt64(); colourRole = active ? "danger" : "utility"; }
+                else if (control.binding.action == "recorderNextTake") {
+                    const auto owner = recorderState["settings"]["controlTrack"].asString(); state.on = false;
+                    for (const auto& track : recorderState["tracks"].items()) if ((!owner.empty() && track["id"].asString() == owner) || (owner.empty() && track["armed"].asBool())) {
+                        std::unordered_map<std::string, unsigned> groups; for (const auto& clip : track["clips"].items()) if (!clip["takeGroup"].asString().empty()) ++groups[clip["takeGroup"].asString()];
+                        for (const auto& group : groups) if (group.second >= 2) state.on = !active; break;
+                    }
+                    colourRole = "navigation";
+                }
+                else if (control.binding.action == "recorderAutomationControl") { state.on = !recorderState["automationPass"]["token"].asString().empty(); colourRole = state.on ? "danger" : "utility"; }
+                else if (control.binding.action == "recorderRetry") { state.on = recorderState["canRetry"].asBool(); colourRole = "utility"; }
             } else if (control.binding.action.rfind("drum", 0) == 0 && drums_) {
                 const Json drums = drumState();
                 state.on = control.binding.action == "drumFill"
@@ -7093,6 +7162,19 @@ bool Engine::looperExport(const std::string& requestedName, std::string& content
     return true;
 }
 
+bool Engine::recorderImport(const std::string& name, const std::string& bytes, const Json& options, std::string& error) {
+    std::unique_lock<std::recursive_mutex> mediaLock(mediaMutex_, std::try_to_lock);
+    if (!mediaLock.owns_lock()) { error = "a media operation is still finishing"; return false; }
+    if (!recorderEnabled_.load() || !recorder_) { error = "recorder is disabled"; return false; }
+    if (bytes.empty() || bytes.size() > 64u * 1024 * 1024 || name.empty() || name.size() > 256) { error = "choose an audio file of at most 64 MB"; return false; }
+    static std::atomic<uint64_t> serial{0};
+    const auto temporary = joinPath(storage_.paths().recordingsDir, ".import-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(++serial) + ".wav");
+    [[maybe_unused]] const auto cleanup = std::shared_ptr<void>(nullptr, [&](void*) { std::error_code ignored; std::filesystem::remove(temporary, ignored); });
+    { std::ofstream file(temporary, std::ios::binary); file.write(bytes.data(), static_cast<std::streamsize>(bytes.size())); file.flush(); if (!file) { error = "cannot stage imported audio; check free space"; return false; } }
+    Json settings = options; settings.set("resample", true);
+    return recorder_->importWave(temporary, fileName(name), error, settings);
+}
+
 Json Engine::recorderState(bool includeDetails) const {
     if (!recorderEnabled_.load(std::memory_order_acquire) || !recorder_) {
         Json state = Json::object();
@@ -7101,6 +7183,10 @@ Json Engine::recorderState(bool includeDetails) const {
         return state;
     }
     Json state = recorder_->state(includeDetails);
+    state.set("engineCpuLoad", engineCpuLoad_.load(std::memory_order_relaxed));
+    state.set("engineCpuAvailable", engineCpuLoadAvailable_.load(std::memory_order_relaxed));
+    state.set("audioXruns", int64_t(metrics_.xruns.load(std::memory_order_relaxed)));
+
     if (backingEnabled_.load(std::memory_order_acquire) && backing_) {
         const Json backing = backing_->state();
         state.set("backingAvailable", backing["available"]);
@@ -7111,16 +7197,136 @@ Json Engine::recorderState(bool includeDetails) const {
     return state;
 }
 
+void Engine::processOfflineChain(Chain& chain, float* left, float* right, unsigned frames, const TransportBlock& transport) {
+    auto* rendered = &chain.pointersA;
+    for (unsigned c = 0; c < chain.channels; ++c)
+        std::copy(c == 0 ? left : right, (c == 0 ? left : right) + frames, chain.pointersA[c]);
+    for (auto& node : chain.nodes) {
+        if (!node.active) continue;
+        if (node.id == "input") {
+            for (unsigned c = 0; c < chain.channels; ++c) std::copy(chain.pointersA[c], chain.pointersA[c] + frames, node.outputPointers[c]);
+            continue;
+        }
+        for (unsigned c = 0; c < chain.channels; ++c) {
+            std::fill(node.inputPointers[c], node.inputPointers[c] + frames, 0.f);
+            std::fill(node.outputPointers[c], node.outputPointers[c] + frames, 0.f);
+        }
+        bool anySolo = false; for (const auto* edge : node.incoming) anySolo |= edge->solo.load();
+        for (const auto* edge : node.incoming) {
+            const float pan = node.mixBypassed ? 0 : edge->pan.load();
+            const float gain = !edge->mute.load() && (!anySolo || edge->solo.load()) ? (node.mixBypassed ? 1 : dbToGain(edge->levelDb.load())) : 0;
+            const auto& upstream = chain.nodes[edge->source];
+            for (unsigned c = 0; c < chain.channels; ++c) {
+                const float scale = gain * (c == 0 ? (pan > 0 ? 1 - pan : 1) : (pan < 0 ? 1 + pan : 1));
+                for (unsigned f = 0; f < frames; ++f) node.inputPointers[c][f] += upstream.outputPointers[c][f] * scale;
+            }
+        }
+        bool processed = false;
+        if (node.slot && node.slot->enabled.load() && node.slot->plugin) {
+            auto& plugin = *node.slot->plugin;
+            if (plugin.audioInputs() == 1 && chain.channels > 1)
+                for (unsigned f = 0; f < frames; ++f) node.inputPointers[0][f] = .5f * (node.inputPointers[0][f] + node.inputPointers[1][f]);
+            plugin.process(reinterpret_cast<const float* const*>(node.inputPointers.data()), std::min(plugin.audioInputs(), chain.channels),
+                node.outputPointers.data(), std::min(plugin.audioOutputs(), chain.channels), frames, &transport);
+            processed = plugin.audioOutputs() > 0;
+            if (plugin.audioOutputs() == 1) for (unsigned c = 1; c < chain.channels; ++c)
+                std::copy(node.outputPointers[0], node.outputPointers[0] + frames, node.outputPointers[c]);
+        }
+        if (!processed) for (unsigned c = 0; c < chain.channels; ++c)
+            std::copy(node.inputPointers[c], node.inputPointers[c] + frames, node.outputPointers[c]);
+        if (node.id == "output") rendered = &node.outputPointers;
+    }
+    for (unsigned f = 0; f < frames; ++f) {
+        left[f] = (*rendered)[0][f] * chain.outputGain;
+        right[f] = (*rendered)[std::min(1u, chain.channels - 1)][f] * chain.outputGain;
+    }
+}
+
+bool Engine::reampRecorder(const Json& payload, std::string& error) {
+    if (recorder_->recording() || recorder_->playing()) { error = "stop recorder playback and capture before reamping"; return false; }
+    const auto recorderSnapshot = recorder_->state();
+    if (recorderSnapshot["status"].asString() != "stopped") { error = "wait for recorder finalization before reamping"; return false; }
+    const auto song = recorderSnapshot["settings"];
+    recorder_->beginOfflineRender();
+    [[maybe_unused]] const auto activity = std::shared_ptr<void>(nullptr, [this](void*) { recorder_->endOfflineRender(); });
+    Preset preset; ChainBuildContext context;
+    {
+        std::lock_guard<std::recursive_mutex> stateLock(stateMutex_);
+        const Preset* active = effectiveActivePreset();
+        if (!active) { error = "choose a guitar preset before reamping"; return false; }
+        preset = *active; captureChainIntoPreset(preset);
+        context.audio = settings_.audio; context.audio.outputChannels = 2;
+        context.rate = sampleRate_.load(); context.frames = std::max(1u, maxFrames_.load());
+        context.tempoEnabled = true; context.bpm = song["bpm"].asDouble(120); context.canContinue = [this] { return !recorder_->renderCancelled(); };
+    }
+    auto chain = buildChain(preset, error, nullptr, "", &context);
+    if (!chain || !error.empty()) { if (recorder_->renderCancelled()) error = "reamp cancelled by Stop"; return false; }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (chainNeedsPreparation(*chain)) {
+        if (recorder_->renderCancelled()) { error = "reamp cancelled by Stop"; return false; }
+        if (std::chrono::steady_clock::now() > deadline) { error = "reamp preset preparation timed out"; return false; }
+        for (const auto& slot : chain->slots) if (slot->plugin && slot->plugin->propertyTransitionPending()) {
+            for (auto& buffer : chain->bufferA) std::fill(buffer.begin(), buffer.end(), 0.f);
+            slot->plugin->process(reinterpret_cast<const float* const*>(chain->pointersA.data()), std::min(slot->plugin->audioInputs(), chain->channels),
+                chain->pointersB.data(), std::min(slot->plugin->audioOutputs(), chain->channels), context.frames, nullptr);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    Json request = payload; request.set("preset", preset.toJson());
+    const float gain = dbToGain(context.audio.inputGainDb);
+    const auto settings = song;
+    return recorder_->reampTrack(request, [&](float* l, float* r, unsigned frames, int64_t at) {
+        for (unsigned f = 0; f < frames; ++f) { l[f] *= gain; r[f] *= gain; }
+        TransportBlock block; block.playing = true; block.timelineFrame = at; block.frame = std::max<int64_t>(0, at);
+        block.framesPerSecond = context.rate; block.bpm = settings["bpm"].asDouble(120);
+        block.beatsPerBar = settings["beatsPerBar"].asInt(4); block.beatUnit = settings["beatUnit"].asInt(4);
+        block.framesPerBeat = context.rate * 60. / block.bpm * 4 / block.beatUnit;
+        block.beat = at / block.framesPerBeat; block.bar = static_cast<int64_t>(block.beat / block.beatsPerBar);
+        block.barBeat = block.beat - block.bar * block.beatsPerBar; block.speed = 1;
+        processOfflineChain(*chain, l, r, frames, block);
+    }, preset.name, error);
+}
+
 bool Engine::recorderCommand(const std::string& command, const Json& payload, std::string& error) {
+    if (command == "export/cancel") { if (recorder_) recorder_->cancelExport(); return true; }
     bankPreloadAllowed_.store(false, std::memory_order_release);
+    if (command == "playback/stop" && recorder_) {
+        recorder_->requestImmediateStop();
+        if (recorderOwnsBacking_.exchange(false) && backing_) backing_->stopPlayback();
+        if (recorderOwnsTransport_.exchange(false)) transport_.stop();
+        return true;
+    }
     std::unique_lock<std::recursive_mutex> mediaLock(mediaMutex_, std::try_to_lock);
     if (!mediaLock.owns_lock()) { error = "a media operation is still finishing; please try again"; return false; }
     if (!recorderEnabled_.load(std::memory_order_acquire) || !recorder_) {
         error = "multitrack recorder is disabled";
         return false;
     }
+    if (command == "production/reamp") return reampRecorder(payload, error);
+    if (command == "import-audio") {
+        const auto path = storage_.resolveLibraryFile(payload["path"].asString(), error);
+        if (path.empty() || !storage_.isPathInLibrary(path) || !fileExists(path)) { if (error.empty()) error = "choose audio inside the library"; return false; }
+        Json options = payload; options.set("resample", true);
+        return recorder_->importWave(path, payload["name"].asString(fileName(path)), error, options);
+    }
+
+    if (command == "import-looper" || command == "export-looper") {
+        const auto name = payload["name"].asString();
+        if (name.empty() || sanitizeFileName(name) != name) { error = "choose a valid saved loop filename"; return false; }
+        const auto file = name.size() >= 4 && name.substr(name.size() - 4) == ".wav" ? name : name + ".wav";
+        const auto path = joinPath(storage_.paths().loopsDir, file);
+        if (command == "import-looper") return recorder_->importWave(path, name, error);
+        if (!payload["confirmed"].asBool()) { error = "confirm replacing the current looper buffer before sending a phrase"; return false; }
+        if (fileExists(path)) { error = "a saved loop already has that name; choose another name"; return false; }
+        if (!recorder_->exportClip(payload["id"].asString(), path, error)) return false;
+        return looper_->load(file, error);
+    }
+    if (command == "calibration/start" && ((backing_ && backing_->state()["playing"].asBool())
+        || (drums_ && drums_->state(false)["playing"].asBool()) || looper_->wantsTransport())) {
+        error = "stop backing, drums, and looper before measuring latency"; return false;
+    }
     const bool transportWasPlaying = transport_.playing();
-    const bool recordWithBacking = command == "record/start" && payload["playBacking"].asBool();
+    const bool recordWithBacking = (command == "record/start" && payload["playBacking"].asBool()) || (command == "record/retry" && recorder_->retryUsesBacking());
     if (recordWithBacking) {
         if (!backingEnabled_.load(std::memory_order_acquire) || !backing_) {
             error = "backing tracks are disabled";
@@ -7138,24 +7344,29 @@ bool Engine::recorderCommand(const std::string& command, const Json& payload, st
             return false;
         }
     }
-    const bool ok = recorder_->command(command, payload, error);
+    Json recorderPayload = payload;
+    if (command == "record/start" && !recorderPayload.has("overdub")) recorderPayload.set("overdub", true);
+    const bool ok = recorder_->command(command, recorderPayload, error);
+    if (ok && command == "production/take-audition" && !recorder_->command("playback/play", Json::object(), error)) return false;
     if (!ok) return false;
     if (recordWithBacking) {
-        backing_->play();
         recorderOwnsBacking_.store(true, std::memory_order_release);
+        backing_->play();
+        recorder_->releaseBacking();
     }
-    if ((command == "record/start" || command == "playback/play")
+    if ((command == "record/start" || command == "record/retry" || command == "playback/play" || command == "production/take-audition")
         && transportEnabled_.load(std::memory_order_acquire) && !transportWasPlaying) {
         transport_.play(false);
         recorderOwnsTransport_.store(true, std::memory_order_release);
     }
-    if ((command == "record/stop" || command == "playback/pause" || command == "playback/stop")
+    if ((command == "record/stop" || command == "playback/pause" || command == "playback/stop" || command == "production/take-audition-end" || command == "undo" || command == "redo" || command == "history/checkout")
         && recorderOwnsTransport_.load(std::memory_order_acquire)
         && !recorder_->recording() && !recorder_->playing()) {
         transport_.stop();
         recorderOwnsTransport_.store(false, std::memory_order_release);
     }
-    if (command == "record/stop" && recorderOwnsBacking_.load(std::memory_order_acquire)) {
+    if ((command == "record/stop" || command == "playback/stop" || command == "playback/pause" || command == "undo" || command == "redo" || command == "history/checkout")
+        && recorderOwnsBacking_.load(std::memory_order_acquire) && !recorder_->recording()) {
         backing_->stopPlayback();
         recorderOwnsBacking_.store(false, std::memory_order_release);
     }
@@ -7163,12 +7374,12 @@ bool Engine::recorderCommand(const std::string& command, const Json& payload, st
 }
 
 bool Engine::recorderExport(const std::string& kind, const std::string& trackId,
-                            std::string& path, std::string& name, std::string& error) {
+                            std::string& path, std::string& name, std::string& error, const Json& options) {
     if (!recorderEnabled_.load(std::memory_order_acquire) || !recorder_) {
         error = "multitrack recorder is disabled";
         return false;
     }
-    return recorder_->exportFile(kind, trackId, path, name, error);
+    return recorder_->exportFile(kind, trackId, path, name, error, options);
 }
 
 Json Engine::drumState(bool includeDetails) const {

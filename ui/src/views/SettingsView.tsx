@@ -243,6 +243,13 @@ const HARDWARE_ACTIONS = [
     "recorderToggle",
     "recorderStop",
     "recorderView",
+    "recorderPlayPause",
+    "recorderUndo",
+    "recorderRedo",
+    "recorderLoop",
+    "recorderRetry",
+    "recorderPunch",
+    "recorderNextTake",
     "drumToggle",
     "drumFill",
     "drumVariationNext",
@@ -251,7 +258,7 @@ const HARDWARE_ACTIONS = [
     "drumPatternPrevious",
     "drumView"
 ] as const;
-const CONTINUOUS_ACTIONS = ["none", "virtualControlProxy"] as const;
+const CONTINUOUS_ACTIONS = ["none", "virtualControlProxy", "recorderAutomationControl"] as const;
 const ENCODER_ACTIONS = ["none", "navigateOrVirtualControlProxy", "virtualControlProxy", "navigate", "presetUp", "bankUp", "selectSnapshot", "backingNext", "drumPatternNext"] as const;
 const ENCODER_PUSH_ACTIONS = [
     "none",
@@ -287,6 +294,13 @@ const ENCODER_PUSH_ACTIONS = [
     "recorderToggle",
     "recorderStop",
     "recorderView",
+    "recorderPlayPause",
+    "recorderUndo",
+    "recorderRedo",
+    "recorderLoop",
+    "recorderRetry",
+    "recorderPunch",
+    "recorderNextTake",
     "drumToggle",
     "drumFill",
     "drumVariationNext",
@@ -333,6 +347,14 @@ const HARDWARE_ACTION_LABELS: Record<string, string> = {
     recorderToggle: "Recorder record / stop",
     recorderStop: "Recorder stop",
     recorderView: "Open recorder",
+    recorderPlayPause: "Recorder play / pause",
+    recorderUndo: "Recorder undo / undo loop layer",
+    recorderRedo: "Recorder redo / redo loop layer",
+    recorderLoop: "Recorder loop on / off",
+    recorderRetry: "Recorder retry last recording",
+    recorderPunch: "Recorder punch saved range",
+    recorderNextTake: "Recorder choose next take",
+    recorderAutomationControl: "Recorder perform active automation lane",
     drumToggle: "Drums start / stop",
     drumFill: "Trigger drum fill",
     drumVariationNext: "Next drum variation",

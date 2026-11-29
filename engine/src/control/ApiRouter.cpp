@@ -16,6 +16,8 @@
 #include <unordered_set>
 #include <chrono>
 #include <exception>
+#include <stdexcept>
+#include <cmath>
 
 namespace pimfx {
 namespace {
@@ -44,7 +46,7 @@ bool slowApiCommand(const std::string& command) {
         || command == "looper/load" || command == "looper/save" || command == "looper/export"
         || command == "looper/rename" || command == "looper/delete"
         || (command.rfind("recorder/", 0) == 0 && command != "recorder/record/stop"
-            && command != "recorder/playback/stop" && command != "recorder/playback/pause")
+            && command.rfind("recorder/playback/", 0) != 0 && command != "recorder/automation/perform" && command != "recorder/export/cancel")
         || command == "audio/settings" || command == "system/settings"
         || command.rfind("controller/firmware/", 0) == 0
         || (command.rfind("tone3000/", 0) == 0 && command != "tone3000/download-job/status");
@@ -285,6 +287,19 @@ bool ApiRouter::handleRequestNow(const HttpRequest& request, HttpResponse& respo
         return true;
     }
 
+    if (command == "recorder/import" && request.method == "POST"
+        && request.header("content-type").find("application/octet-stream") != std::string::npos) {
+        std::string error; bool ok = false;
+        Json options = Json::object({{"placement", request.header("x-pimfx-placement")}, {"projectId", urlDecode(request.header("x-pimfx-project"))}});
+        try {
+            const auto revision = request.header("x-pimfx-revision"); size_t used = 0;
+            const auto value = std::stoll(revision, &used);
+            if (used != revision.size() || value < 0) throw std::invalid_argument("revision");
+            options.set("revision", int64_t(value));
+            ok = engine_.recorderImport(urlDecode(request.header("x-pimfx-filename")), request.body, options, error);
+        } catch (const std::exception&) { if (error.empty()) error = "invalid recorder import request"; }
+        response.json(envelope(ok, error, engine_.recorderState()).dump(), ok ? 200 : 400); return true;
+    }
     // Media is uploaded as its original binary representation. JSON/base64
     // remains appropriate for small control payloads, but would inflate and
     // duplicate backing-track files in memory.
@@ -328,11 +343,22 @@ bool ApiRouter::handleRequestNow(const HttpRequest& request, HttpResponse& respo
         std::string path;
         std::string name;
         std::string error;
-        if (!engine_.recorderExport(request.queryValue("kind", "mix"), request.queryValue("track"), path, name, error)) {
+        Json options = Json::object();
+        try {
+            for (const auto& key : {"start", "end", "rate", "tail", "padding", "headroom", "revision"}) {
+                const auto value = request.queryValue(key); if (value.empty()) continue; size_t used = 0; const double number = std::stod(value, &used);
+                if (used != value.size() || !std::isfinite(number)) throw std::invalid_argument("option"); options.set(key, number);
+            }
+            for (const auto& key : {"normalize", "dither"}) options.set(key, request.queryValue(key) == "1" || request.queryValue(key) == "true");
+            if (!request.queryValue("format").empty()) options.set("format", request.queryValue("format"));
+            if (!request.queryValue("projectId").empty()) options.set("projectId", request.queryValue("projectId"));
+            if (!request.queryValue("token").empty()) options.set("token", request.queryValue("token"));
+        } catch (const std::exception&) { response.error(400, "invalid export options"); return true; }
+        if (!engine_.recorderExport(request.queryValue("kind", "mix"), request.queryValue("track"), path, name, error, options)) {
             response.error(400, error);
         } else {
             response.status = 200;
-            response.contentType = "audio/wav";
+            response.contentType = name.size() >= 4 && name.substr(name.size() - 4) == ".tar" ? "application/x-tar" : name.size() >= 5 && name.substr(name.size() - 5) == ".json" ? "application/json" : "audio/wav";
             response.filePath = std::move(path);
             std::error_code sizeError;
             response.fileSize = std::filesystem::file_size(response.filePath, sizeError);
@@ -340,7 +366,7 @@ bool ApiRouter::handleRequestNow(const HttpRequest& request, HttpResponse& respo
                 response.error(500, "could not inspect recorder export");
                 response.filePath.clear();
             }
-            response.extraHeaders.emplace_back("Content-Disposition", "attachment; filename=\"" + name + "\"");
+            response.extraHeaders.emplace_back("Content-Disposition", (request.queryValue("kind") == "preview" ? "inline; filename=\"" : "attachment; filename=\"") + name + "\"");
         }
         return true;
     }
@@ -1044,7 +1070,7 @@ Json ApiRouter::dispatchCommand(const std::string& command, const Json& payload,
     if (command == "recorder/state") return engine_.recorderState();
     if (command.rfind("recorder/", 0) == 0) {
         ok = engine_.recorderCommand(command.substr(9), payload, error);
-        const bool immediate = command == "recorder/record/stop" || command.rfind("recorder/playback/", 0) == 0;
+        const bool immediate = command == "recorder/record/stop" || command.rfind("recorder/playback/", 0) == 0 || (command == "recorder/automation/perform" && payload["phase"].asString() != "finish" && payload["phase"].asString() != "cancel");
         return engine_.recorderState(!immediate);
     }
     if (command == "drums/state") return engine_.drumState();

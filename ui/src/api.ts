@@ -150,6 +150,19 @@ export class EngineClient {
         return () => this.viewListeners.delete(listener);
     }
 
+    async uploadRecorderAudio(file: File, placement: string, projectId: string, revision: number): Promise<JsonObject> {
+        if (file.size > 64 * 1024 * 1024) throw new Error("Choose an audio file of at most 64 MB.");
+        const response = await fetch("/api/recorder/import", {
+            method: "POST", headers: { "Content-Type": "application/octet-stream", "X-PiMFX-Filename": encodeURIComponent(file.name),
+                "X-PiMFX-Placement": placement, "X-PiMFX-Project": encodeURIComponent(projectId), "X-PiMFX-Revision": String(revision) }, body: file
+        });
+        const parsed: unknown = await response.json();
+        if (!isObj(parsed as Json)) throw new Error("Invalid recorder import response.");
+        const result = parsed as JsonObject;
+        if (!response.ok || !bool(result.ok, true)) throw new Error(str(result.error, "Audio import failed."));
+        this.ingest(result); return result;
+    }
+
     async uploadBackingTrack(file: File, onProgress?: (fraction: number) => void): Promise<JsonObject> {
         if (file.size > 64 * 1024 * 1024) throw new Error("that track is larger than the 64 MB import limit");
         return new Promise((resolve, reject) => {
@@ -329,7 +342,7 @@ export class EngineClient {
                 looper: isObj(message.looper as Json) ? message.looper as JsonObject : this.snapshot.looper,
                 recorder: isObj(message.recorder as Json)
                     ? bool((message.recorder as JsonObject).partial)
-                        ? { ...this.snapshot.recorder, ...message.recorder as JsonObject }
+                        ? { ...this.snapshot.recorder, ...message.recorder as JsonObject, settings: { ...obj(this.snapshot.recorder.settings), ...obj((message.recorder as JsonObject).settings) } }
                         : message.recorder as JsonObject
                     : this.snapshot.recorder,
                 drums: isObj(message.drums as Json) ? message.drums as JsonObject : this.snapshot.drums,
@@ -373,7 +386,7 @@ export class EngineClient {
             return;
         }
         if (type === "recorder") {
-            this.patch({ recorder: bool(message.partial) ? { ...this.snapshot.recorder, ...message } : message });
+            this.patch({ recorder: bool(message.partial) ? { ...this.snapshot.recorder, ...message, settings: { ...obj(this.snapshot.recorder.settings), ...obj(message.settings) } } : message });
             return;
         }
         if (type === "drums") {

@@ -601,7 +601,7 @@ size_t BackingTrackPlayer::writeStereo(const float* stereo, size_t frames) {
 }
 
 void BackingTrackPlayer::render(float* const* outputs, unsigned channels, unsigned frames,
-                                float* const* sourceTap, unsigned tapChannels) {
+                                float* const* sourceTap, unsigned tapChannels, unsigned startOffset) {
     if (sourceTap) {
         for (unsigned channel = 0; channel < tapChannels; ++channel) {
             std::fill(sourceTap[channel], sourceTap[channel] + frames, 0.0f);
@@ -621,7 +621,8 @@ void BackingTrackPlayer::render(float* const* outputs, unsigned channels, unsign
 
     size_t read = readFrame_.load(std::memory_order_relaxed);
     const size_t write = writeFrame_.load(std::memory_order_acquire);
-    unsigned consumed = 0;
+    const unsigned skipped = std::min(startOffset, frames);
+    unsigned consumed = skipped;
     const float gain = static_cast<float>(fromMilli(levelMilli_.load(std::memory_order_relaxed)));
     while (consumed < frames && read != write) {
         const size_t index = read * 2;
@@ -635,10 +636,10 @@ void BackingTrackPlayer::render(float* const* outputs, unsigned channels, unsign
         ++consumed;
     }
     readFrame_.store(read, std::memory_order_release);
-    if (consumed > 0) { realtimeUnderrunActive_ = false; realtimeHasPlayed_ = true; }
+    if (consumed > skipped) { realtimeUnderrunActive_ = false; realtimeHasPlayed_ = true; }
 
     const unsigned rate = outputSampleRate_.load(std::memory_order_relaxed);
-    realtimePosition_ += static_cast<double>(consumed) / std::max(1u, rate);
+    realtimePosition_ += static_cast<double>(consumed - skipped) / std::max(1u, rate);
     const double loopStart = fromMilli(loopStartMillis_.load(std::memory_order_relaxed));
     const double loopEnd = fromMilli(loopEndMillis_.load(std::memory_order_relaxed));
     if (loopEnabled_.load(std::memory_order_relaxed) && loopEnd > loopStart) {
@@ -653,7 +654,7 @@ void BackingTrackPlayer::render(float* const* outputs, unsigned channels, unsign
                 realtimePosition_ = fromMilli(durationMillis_.load(std::memory_order_relaxed));
                 positionMillis_.store(toMilli(realtimePosition_), std::memory_order_relaxed);
             }
-        } else if (consumed == 0 && realtimeHasPlayed_ && !realtimeUnderrunActive_) {
+        } else if (consumed == skipped && realtimeHasPlayed_ && !realtimeUnderrunActive_) {
             underruns_.fetch_add(1, std::memory_order_relaxed);
             realtimeUnderrunActive_ = true;
         }

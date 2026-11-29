@@ -16,7 +16,7 @@ bool validPresetBindingAction(const std::string& action) {
         "backingNext", "backingView", "looperRecord", "looperToggle", "looperPlay",
         "looperPlayStop", "looperOverdub", "looperStop", "looperRestart", "looperMute",
         "looperUndo", "looperRedo", "looperView", "recorderToggle", "recorderStop",
-        "recorderView", "drumToggle", "drumFill", "drumVariationNext",
+        "recorderView", "recorderPlayPause", "recorderUndo", "recorderRedo", "recorderLoop", "recorderRetry", "recorderPunch", "recorderNextTake", "recorderAutomationControl", "drumToggle", "drumFill", "drumVariationNext",
         "drumVariationPrevious", "drumPatternNext", "drumPatternPrevious", "drumView"
     };
     return std::find(actions.begin(), actions.end(), action) != actions.end();

@@ -45,6 +45,19 @@ target_sources(pimfx PRIVATE
     src/backing/BackingTrackPlayer.cpp
     src/looper/StereoLooper.cpp
     src/recorder/MultitrackRecorder.cpp
+    src/recorder/RecorderEditing.cpp
+    src/recorder/RecorderProduction.cpp
+    src/recorder/RecorderMixer.cpp
+    src/recorder/RecorderRender.cpp
+    src/recorder/RecorderTakes.cpp
+    src/recorder/RecorderArrangement.cpp
+    src/recorder/RecorderHistory.cpp
+    src/recorder/RecorderAutomation.cpp
+    src/recorder/RecorderAudioTools.cpp
+    src/recorder/RecorderExport.cpp
+    src/recorder/RecorderPackage.cpp
+    src/recorder/RecorderProcessing.cpp
+    src/recorder/RecorderProjects.cpp
     src/drums/DrumSequencer.cpp
     src/drums/DrumMachine.cpp
     src/library/Tone3000.cpp
@@ -90,6 +103,18 @@ if(PkgConfig_FOUND)
         target_compile_definitions(pimfx PRIVATE PIMFX_HAVE_CURL=1)
     else()
         message(STATUS "pimfx: libcurl not found; TONE3000 and PatchStorage downloads disabled in this build")
+    endif()
+
+    pkg_check_modules(SOUNDTOUCH IMPORTED_TARGET soundtouch>=2.3.0)
+    if(SOUNDTOUCH_FOUND)
+        target_link_libraries(pimfx PRIVATE PkgConfig::SOUNDTOUCH)
+        target_compile_definitions(pimfx PRIVATE PIMFX_HAVE_SOUNDTOUCH=1)
+    endif()
+
+    pkg_check_modules(EBUR128 IMPORTED_TARGET libebur128)
+    if(EBUR128_FOUND)
+        target_link_libraries(pimfx PRIVATE PkgConfig::EBUR128)
+        target_compile_definitions(pimfx PRIVATE PIMFX_HAVE_EBUR128=1)
     endif()
 
     pkg_check_modules(SNDFILE IMPORTED_TARGET sndfile)
@@ -314,11 +339,37 @@ if(BUILD_TESTING)
     add_executable(pimfx_multitrack_recorder_test
         tests/MultitrackRecorderTest.cpp
         src/recorder/MultitrackRecorder.cpp
+        src/recorder/RecorderEditing.cpp
+        src/recorder/RecorderProduction.cpp
+        src/recorder/RecorderMixer.cpp
+        src/recorder/RecorderRender.cpp
+        src/recorder/RecorderTakes.cpp
+        src/recorder/RecorderArrangement.cpp
+        src/recorder/RecorderHistory.cpp
+        src/recorder/RecorderAutomation.cpp
+        src/recorder/RecorderAudioTools.cpp
+        src/recorder/RecorderExport.cpp
+        src/recorder/RecorderPackage.cpp
+        src/recorder/RecorderProcessing.cpp
+        src/recorder/RecorderProjects.cpp
         src/core/Json.cpp
         src/core/Paths.cpp
         src/core/Log.cpp
     )
     target_include_directories(pimfx_multitrack_recorder_test PRIVATE src)
+    if(SNDFILE_FOUND AND SAMPLERATE_FOUND)
+        target_link_libraries(pimfx_multitrack_recorder_test PRIVATE PkgConfig::SNDFILE)
+        target_compile_definitions(pimfx_multitrack_recorder_test PRIVATE PIMFX_HAVE_SNDFILE=1)
+    endif()
+    if(EBUR128_FOUND)
+        target_link_libraries(pimfx_multitrack_recorder_test PRIVATE PkgConfig::EBUR128)
+        target_compile_definitions(pimfx_multitrack_recorder_test PRIVATE PIMFX_HAVE_EBUR128=1)
+    endif()
+    if(SOUNDTOUCH_FOUND)
+        target_link_libraries(pimfx_multitrack_recorder_test PRIVATE PkgConfig::SOUNDTOUCH)
+        target_compile_definitions(pimfx_multitrack_recorder_test PRIVATE PIMFX_HAVE_SOUNDTOUCH=1)
+    endif()
+
     target_compile_options(pimfx_multitrack_recorder_test PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>

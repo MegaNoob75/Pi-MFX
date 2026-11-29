@@ -132,8 +132,16 @@ assert.match(model, /json\.set\("virtualControlSurface", virtualControlSurface\)
     'preset-owned Virtual Controls surfaces must persist with the preset');
 assert.match(model, /Page 1/,
     'older layouts must receive a backward-compatible default page');
-assert.match(performanceControl, /tile\.kind === "momentary"[\s\S]*MultiFXFootswitchGraphic[\s\S]*tile\.kind === "latching"[\s\S]*MultiFXArcadeButtonGraphic/,
-    'momentary and latching controls must use different hardware graphics');
+assert.match(performanceControl, /mfx-performance-switch__graphic[\s\S]*<MultiFXFootswitchGraphic[\s\S]*<MultiFXArcadeButtonGraphic/,
+    'switches must provide both graphics for the theme-selected switch style');
+assert.match(performanceCss, /\.mfx-footswitch-hardware\s*\{[^}]*display: none/,
+    'the footswitch graphic must be hidden until selected by the theme');
+assert.match(performanceCss, /html\[data-mfx-switch-style="footswitch"\] \.mfx-footswitch-hardware\s*\{[^}]*display: block/,
+    'the footswitch theme style must show its hardware graphic');
+assert.match(performanceCss, /\.mfx-arcade-hardware\s*\{[^}]*display: none/,
+    'the arcade graphic must be hidden until selected by the theme');
+assert.match(performanceCss, /html\[data-mfx-switch-style="arcade"\] \.mfx-arcade-hardware\s*\{[^}]*display: block/,
+    'the arcade theme style must show its hardware graphic');
 assert.match(performanceCss, /mfx-hardware-knob__detents/,
     'encoders must retain detents that distinguish them from pots');
 assert.match(performanceControl, /detentCount >= 2 && detentCount <= 12[\s\S]*mfx-hardware-knob__option-detents/,
@@ -142,8 +150,8 @@ assert.match(view, /scrollFriendly: analog[\s\S]*onPageSwipe: pages\.length > 1 
     'virtual analog controls must adjust horizontally while reserving vertical movement for view navigation');
 assert.doesNotMatch(performanceControl, /mfx-hardware-knob__encoder-cap|>ENC<[/]?div/,
     'the encoder graphic must not contain an ENC badge');
-assert.match(performanceControl, /tile\.kind === "toggle"[\s\S]*ToggleSwitchGraphic/,
-    'two-state LV2 parameters must have a dedicated toggle-switch graphic');
+assert.match(performanceControl, /data-control-kind=\{tile\.kind \|\| undefined\}[\s\S]*data-mfx-active=\{visualActive \? "true" : "false"\}/,
+    'two-state controls must expose their state while using the theme-selected switch graphic');
 assert.match(read(uiRoot, 'virtualControls.ts'), /if \(bool\(port\.toggled\)\) return ""/,
     'virtual toggles without plugin-provided state names must rely on switch position instead of 0/1 text');
 assert.match(performanceControl, /touchAction: tile\.scrollFriendly \? "pan-y" : "none"/,

@@ -161,6 +161,28 @@ void DrumSequencer::consumePendingProgram() noexcept {
 
 size_t DrumSequencer::renderBlock(const TransportBlock& transport, unsigned frames,
                                   Trigger* triggers, size_t capacity) noexcept {
+    if (triggers && capacity && transport.playing && (transport.looping || transport.jumpAt >= 0 ||
+        (transport.countingIn && transport.timelineFrame < transport.suppressBeforeFrame) ||
+        (transport.timelineFrame < 0 && transport.timelineFrame + frames > 0))) {
+        size_t count = 0; unsigned offset = 0;
+        while (offset < frames && count < capacity) {
+            const int64_t at = transport.timelineAt(offset);
+            const int64_t gate = transport.countingIn ? transport.suppressBeforeFrame : 0;
+            if (at < gate) { offset += static_cast<unsigned>(std::min<int64_t>(frames - offset, gate - at)); continue; }
+            unsigned length = frames - offset;
+            const bool afterJump = transport.jumpAt >= 0 && int64_t(offset) >= transport.jumpAt;
+            const int64_t loopEnd = afterJump ? transport.jumpLoopEnd : transport.loopEnd;
+            const int64_t loopBegin = afterJump ? transport.jumpLoopStart : transport.loopStart;
+            if (loopEnd > loopBegin && at < loopEnd) length = static_cast<unsigned>(std::min<int64_t>(length, loopEnd - at));
+            if (transport.jumpAt > int64_t(offset)) length = unsigned(std::min<int64_t>(length, transport.jumpAt - offset));
+            if (!length) break;
+            TransportBlock segment = transport; segment.looping = false; segment.countingIn = false; segment.jumpAt = -1; segment.timelineFrame = at;
+            const size_t added = renderBlock(segment, length, triggers + count, capacity - count);
+            for (size_t i = 0; i < added; ++i) triggers[count + i].frameOffset += offset;
+            count += added; offset += length;
+        }
+        return count;
+    }
     consumePendingProgram();
 
     if (!transport.playing || transport.timelineFrame < 0 || frames == 0

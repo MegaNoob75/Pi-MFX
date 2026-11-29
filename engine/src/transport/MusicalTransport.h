@@ -25,6 +25,18 @@ struct TransportBlock {
     bool playing = false;
     bool countingIn = false;
     bool metronomeEnabled = false;
+    int countInBars = 0;
+    bool looping = false;
+    int64_t loopStart = 0, loopEnd = 0, suppressBeforeFrame = 0;
+    int64_t jumpAt = -1, jumpTo = 0, jumpLoopStart = 0, jumpLoopEnd = 0;
+    int64_t timelineAt(unsigned offset) const noexcept {
+        if (jumpAt >= 0 && offset >= static_cast<uint64_t>(jumpAt)) {
+            const auto at = jumpTo + offset - jumpAt;
+            return jumpLoopEnd > jumpLoopStart && at >= jumpLoopEnd ? jumpLoopStart + (at - jumpLoopStart) % (jumpLoopEnd - jumpLoopStart) : at;
+        }
+        const int64_t at = timelineFrame + offset;
+        return looping && loopEnd > loopStart && at >= loopEnd ? loopStart + (at - loopStart) % (loopEnd - loopStart) : at;
+    }
 };
 
 /// Engine-owned musical timebase. Control methods may be called from UI/MIDI
@@ -48,6 +60,7 @@ public:
     TransportBlock beginAudioBlock(unsigned frames) noexcept;
     float metronomeSample(const TransportBlock& block, unsigned frameOffset) const noexcept;
     Json state() const;
+    void followRecorder(const TransportBlock* block, unsigned frames) noexcept;
 
     double bpm() const noexcept { return bpmMilli_.load(std::memory_order_relaxed) / 1000.0; }
     bool playing() const noexcept { return playing_.load(std::memory_order_relaxed); }
@@ -78,6 +91,10 @@ private:
     std::array<std::chrono::steady_clock::time_point, 4> tapTimes_{};
     size_t tapCount_ = 0;
     mutable std::mutex tapMutex_;
+    std::atomic<bool> recorderClock_{false}, recorderReady_{false}, recorderCountingIn_{false};
+    std::atomic<int64_t> recorderFrame_{0};
+    std::atomic<uint32_t> recorderBpmMilli_{120000};
+    std::atomic<int> recorderBeats_{4}, recorderUnit_{4}, recorderCountIn_{0};
 };
 
 } // namespace pimfx

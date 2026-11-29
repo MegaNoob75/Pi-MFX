@@ -242,6 +242,18 @@ drums, or the stereo master. The Recorder has four working areas:
 - **Edit** manages the project timeline and take edits.
 - **Files** manages projects, stems, recovery data, and exports.
 
+The recorder has separate **Touch** and **Desktop** layouts. Auto chooses the
+desktop layout for a wide browser with a mouse; the Pi kiosk stays in Touch.
+Use the layout selector to override this on your current browser. Touch keeps
+recording, mixing, and editing on separate pages, with additional recording and
+clip controls behind expandable panels. Desktop uses compact controls and a
+larger waveform timeline.
+
+Choose **Record From** in **Recording & loop options** to overdub from the
+playhead, song beginning, or song end. Project tempo, meter, count-in, loop
+boundaries, and loop recording preference are saved with the project. **Stop**
+ends recording and playback and finalizes the recorded files.
+
 **Record with Backing** requires a loaded backing track; it rewinds and records
 processed guitar and backing as synchronized stems. Watch remaining storage and
 write warnings during long sessions.
@@ -269,11 +281,134 @@ to recover the available audio before making another take.
 To capture a guitar part against a song, first load the song in Backing Tracks,
 then choose **Record with Backing**. The song rewinds and the guitar/backing are
 captured as synchronized stems. Start a new take deliberately rather than
-assuming the player will continue from its old seek position.
+assuming the player will continue from its old seek position. Turn recorder
+looping off first. Count-in and backing playback share the recording start gate.
+
+### Desktop and unit touchscreen
+
+The PC browser and unit touchscreen connect to the same recorder on the Pi.
+Project changes, recorded tracks, clip edits, mixer settings, loop settings,
+history and the committed playback position are shared through the live
+connection. Changes appear when the other browser receives updated recorder
+state. Both browsers must be connected to the same Pi.
+
+Each browser keeps its own page, zoom, selected clips, temporary S–E selection,
+clipboard, and panel layout. Drag previews also stay local until committed.
+Opening a project from either browser changes the shared recorder project;
+it does not force the other screen to change tabs. Open Edit there to view the
+updated arrangement. S–E itself is local, but applying it to Loop, Crop, Punch
+or another project operation changes the shared project.
+
+Touch keeps Record, Play/Pause, Stop, project selection and Undo/Redo readily
+available. **More** holds the metronome, history, storage
+information and layout choice. Record has one **Add a recording track** chooser
+and prominent arming buttons; each track's rename/delete actions are under
+**Track**. Edit keeps the timeline, zoom, Crop and Loop visible. **Edit Controls**
+opens a scrollable sheet with clip selection, Snap, Split, exact range times,
+clipboard actions and clip properties. Tap **Done** to return to the arrangement.
+Desktop retains its wider toolbar and optional Workspace Tools dock.
 
 ### Edit takes without losing track of the source
 
-Choose a clip in **Edit**. The numeric fields use seconds:
+Choose clips in **Edit**, either on the timeline or in the clip picker. The
+**white playhead** controls playback; drag it on the numbered ruler. Its precise
+time appears beside the marker while moving and in the Playhead readout.
+
+The slim selection band underneath has a **blue S (Start)** and **orange E
+(End)**. On desktop, left-click sets Start and right-click sets End. Drag either
+handle to adjust it, or drag the shaded range to move both boundaries. Clip
+right-click menus still work normally. On touch, choose **S** or **E** beside the
+band, then tap a time, or drag the larger handles. Snap applies to selection;
+hold Alt on desktop to bypass it. Boundary previews move smoothly while dragging;
+Snap applies on release. Start and End extend into the numbered ruler and have
+blue/orange arrow grips matching the white playhead, with live times beside them.
+Grips stagger vertically only when heads are close together, so each can be grabbed
+independently without moving their exact positions. Moving selection does not move or trim audio.
+
+Enter precise boundaries in the Start/End fields using minutes:seconds.milliseconds
+or plain seconds. Length is shown beside them. **Crop to S–E** keeps the selected
+clips' audio inside the range. To remove leading silence, put S at the first sound,
+E at the desired ending, then Crop. Source recordings stay available for history.
+
+**Selection actions** includes Copy, Cut, Paste at S, Duplicate at E, Delete,
+Ripple, Punch, and Comp. These actions remain visible on desktop and in the touch **Edit Controls** sheet. Cut/Delete leave a gap; Ripple closes the gap in the selected clips.
+Edits include grouped partners. Copy preserves gaps within the selection, and
+Paste uses the original tracks within the same project. **Loop S–E** uses the
+range and follows boundary changes when you release a drag. Its ON/OFF state
+comes from the Pi, including changes from other browsers and footswitches.
+Turning it off preserves the saved loop range. Punch uses armed
+tracks and keeps previous audio as take lanes; turn looping off first. Comp uses
+the selected take. The scope is stated beside each action.
+
+**Focus Clip** gives a touch waveform more space; precise selection fields remain
+available in **Edit Controls**. **Split** in the main toolbar cuts at the white playhead. **Clip Actions**
+(or desktop right-click) holds whole-clip loop, duplicate, reverse, normalize,
+linked repeats, crossfade, and deletion. It is separate from S–E selection edits.
+**Clip properties** stays collapsed below the arrangement until opened. It holds
+Position, Source Offset, Duration, fades, gain, mute/lock, repeat count, rename,
+nudge, and track destination. Opening it is optional; normal edits keep the
+arrangement clear. Property panels retain their open/closed choice during edits.
+Recording/loop options start expanded; keyboard help starts collapsed. On Edit, drag the
+white ruler head to seek; other pages retain the transport position slider.
+
+Desktop **Workspace Tools** uses a searchable command list. Commands that need
+a clip or time range stay disabled until that selection exists; hover for the
+reason. **+ Recording track…** creates an empty track when you choose its source.
+The Tools dock starts closed for new workspaces and remembers your preference.
+
+Resize a side tools dock by dragging its inner frame edge; resize the bottom
+dock by dragging its top edge. The edge also accepts arrow keys when focused.
+Left, right, and bottom docking each remember their own size. Dock choice,
+tools visibility, and track height are restored when you return. The separate
+mixer window keeps its own workspace preferences.
+
+Opening a recording project switches to Edit after loading its arrangement.
+
+On Desktop, **Hover explanations** in the recorder header enables descriptions
+when you rest the mouse over controls and editing tools. It starts enabled and
+remembers your choice in this browser. Short control-name tooltips may still
+appear when explanations are off.
+
+Click or drag on the numbered timeline ruler to position the playhead directly
+under the pointer. You can also drag its pointed ruler handle or vertical line
+with a mouse or finger. The marker follows your drag; release to seek. Ordinary seek clicks ignore Snap; clip edits and Shift-click loop
+selection still use the grid. Hold Alt to bypass snapping for a loop selection.
+
+Roll the mouse wheel over the timeline to zoom in or out around the pointer.
+Zoom buttons, keyboard shortcuts, and the wheel share a 0.25×–256× range.
+Zoom preserves the chosen playhead time. Wheel zoom anchors the time under the
+pointer using the drawn ruler's actual scale; button/key zoom keeps a visible
+playhead in place where scroll limits allow. The marker retains a newly chosen
+position while waiting briefly for the Pi to acknowledge the seek.
+Ruler labels adjust to the visible time scale and remain visible with Snap off.
+Use **Shift-wheel** to scroll sideways and **Alt-wheel** for normal page scrolling.
+The existing zoom buttons remain available. Touch layout is unchanged.
+
+On Desktop, drag a clip horizontally or onto another track. Translucent ghost
+waveforms preview every affected clip; highlighted rows and the precise start
+time show the destination. Ctrl/Cmd-click selects multiple clips. Grouped partners
+follow automatically, preserving relative timing and track spacing, including
+moves into empty tracks. Hold **Shift** to keep the original time while moving
+between tracks; **Alt** temporarily bypasses snapping. A straight vertical drag
+also preserves time until you move horizontally. **Escape**, pointer cancellation
+or losing browser focus cancels the drag. Dropping outside a valid lane,
+onto a frozen track, or where the group lacks enough destination rows does not
+commit a move. Locked partners block the whole move. Overlapping existing audio
+is allowed and does not erase it.
+
+On touchscreen, hold a clip for about half a second, then drag its ghost to the
+destination. Swiping before the hold activates scrolls normally. Drag near the
+timeline edges to scroll while moving. A hold without a move does not create an
+edit. The selected Slip Source tool still edits source offset instead of moving.
+**Clip properties → Move to Track** provides precise placement without dragging;
+it uses the same grouped/multiple-clip transfer and keeps the time fixed.
+
+A successful drop is one undoable edit and retains the original media references.
+Other-screen edits cancel an in-progress preview; the engine also rejects stale
+project/revision requests. Choose bar, beat, quarter-beat, or free snapping. Zoom
+enlarges the timeline for precise editing; edge handles trim within source limits.
+
+The numeric fields use seconds:
 
 | Field | Meaning | Example |
 | --- | --- | --- |
@@ -282,18 +417,292 @@ Choose a clip in **Edit**. The numeric fields use seconds:
 | Length | How much source audio the clip plays | Retain a 4-second phrase |
 | Fade In / Fade Out | Transition length at either end | Add a short fade to avoid an abrupt edge |
 
-Place the playhead inside the selected clip to enable **Split at Playhead**.
+Place the playhead inside the selected clip to enable **Split**.
 Select each resulting clip to move or trim it independently. A field change is
 committed when you leave that field. Review playback after an edit, especially
 when changing In and Length together.
 
+Clip controls also include gain, mute, lock, rename, repeat copies, nudge, and
+moving to another track. Trimming and splitting retain the source audio.
+Removing a track also retains its recordings so undo and clips on other tracks
+can still use them. Deleting the whole project removes its media. Undo/redo
+uses a branching project history saved with the project, including after reopening.
+Open **History** to restore any state, or use Undo to move to its parent and Redo
+to follow the last chosen branch. Editing after Undo keeps the old future as an
+alternate branch. Restoring a history state pauses playback. Use a row's **⋯**
+to expand checkpoint/branch actions directly below that entry without restoring it.
+The bottom action buttons remain visible while the history list scrolls. New
+range edits are named automatically with their action and affected times, such as
+**Cut 1:09–1:45**; fractional seconds appear when needed. Cut and Delete have
+different names. Existing history keeps its saved labels. Name checkpoints to
+mark useful versions. Branch removal requires confirmation and cannot remove
+the current state or its ancestors. **Keep current only** explicitly clears all
+other history. Up to 256 states are retained; when full, remove unused branches
+or keep the current state before editing further. Audio referenced by any
+retained branch is protected from unused-media cleanup.
+Use Desktop **Tools → Snapshots & media** to save/restore snapshots, relink a
+source already inside the project, or review unused recordings before cleanup.
+History, snapshots, recovery data, and active exports retain their source files.
+
+Desktop shortcuts: Space plays/pauses (or stops an active recording), R records,
+S splits, Home seeks to zero, Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y
+redoes, Ctrl/Cmd+D duplicates S–E at E, and Ctrl/Cmd+C/X/V copies/cuts/pastes the selection at S.
+Ctrl/Cmd+A selects all clips, Ctrl/Cmd+G groups, Ctrl/Cmd+Shift+G ungroups, and
+Ctrl/Cmd+K focuses tool search. Shift-drag an empty lane to select a range/clips.
+Delete/Backspace deletes S–E from selected clips, leaving a gap. Shortcuts are inactive in text fields
+and dialogs.
+
+### Loop and record a phrase
+
+Set S/E in Edit and use **LOOP S–E ON/OFF** to enable or stop the project loop.
+The same loop state and active boundaries appear on the PC and touchscreen,
+including footswitch changes. Turning it off remembers the range. While off,
+you can prepare a different selection without enabling looping.
+
+The **1/2/4/8 BAR** shortcuts under **Recording & loop options** set S–E from
+the playhead. They adjust the loop if it is already on, and otherwise leave it
+off. **Advanced loop settings** contains optional numeric S/E fields with
+millisecond entry; they edit the same boundaries as the timeline heads.
+**Loop whole clip** sets S–E to the clip and enables looping. Individual track
+loops and linked repeats remain separate features.
+
+With looping enabled, recording uses **Keep all layers** or **Keep passes ·
+latest audible**. Each pass becomes a separate clip after Stop; all passes
+reference ranges of the original recorded WAV. The latest partial pass is
+retained too. Use the clip picker to select overlapping passes and their mute
+controls to audition them. Previous passes replay while the next pass records.
+Undo/Redo during capture removes/restores completed layers. After Stop, Undo
+removes the recording batch. Feedback controls how older layers decay.
+
+Desktop Tools also provides linked repeats, independent track playback loops,
+queued loop switching/stopping, and rendering to a muted regular track. Disable
+an independent loop on a track before arming it to record; other tracks can keep
+looping. Live loops must exceed the measured latency plus four audio blocks.
+Use the saved looper phrase import/export tools for recorder/looper interchange;
+save current looper work before replacing its buffer.
+
+### Takes, comping, and punch recording
+
+On Desktop, choose **Take Lanes** on a track to show overlapping recordings
+separately. Select a take and Ctrl/Cmd+Shift-drag across it to choose a comp range, or
+enter range times above the timeline. **Use Whole Take** makes that take
+audible and mutes its alternatives, including paired dry/wet parts.
+
+**Audition Take** isolates the take/pair and loops it. **End Audition** restores
+the previous mix and loop. If you close the browser or reopen the project,
+restoration remains available. End audition before recording or editing;
+ordinary Stop does not discard the saved mix.
+
+For a comp, pause playback, select a take and range, then **Comp Range**.
+A separate comp track receives that piece. Further choices replace only the
+destination range; the original recordings remain available but muted.
+Paired parts stay aligned and comp boundaries receive short fades. Undo
+restores the prior comp. Disable source-track independent loops first.
+
+**Punch Record Range** captures armed tracks inside the selected range.
+With **Keep previous punch audio as take lanes** enabled, earlier audio remains
+as muted alternatives. Repeat punches create further lanes. Global looping and
+independent loops on armed tracks must be off. Count-in/pre-roll and recorded
+latency compensation apply. Post-roll is captured as source handles after
+punch-out; it does not extend the audible replacement. Use the normal trim
+controls to reveal those handles if needed.
+
+### Song sections and mix snapshots
+
+Name a range such as Verse or Chorus in Workspace Tools. Select a section to
+jump to it or restore its range selection. **Duplicate + Insert** opens room
+immediately after it. **Move To Playhead** relocates it across all tracks.
+**Ripple Remove Audio** removes its time and closes the gap; **Remove Label
+Only** preserves audio. Pause before rearranging. Cues, loops, dropout ranges,
+reversed source offsets and grouped parts follow the operation. Undo restores
+the arrangement and metadata together. Labels spanning moved pieces enclose
+the resulting range.
+
+Mix snapshots save levels, pan, mute/solo, routing, sends, inserts, buses and
+Master processing. Recall matches existing track IDs. Later-added tracks keep
+their current mix; missing output buses revert to Master. Unfreeze before
+recalling a snapshot that changes baked track inserts. These are separate
+from full project snapshots and leave clips, arming and recording inputs alone.
+
+### Recorder mixing, freeze, and reamp
+
+Open **Workspace Tools → Buses, sends & inserts**. Create up to eight buses,
+choose a track/bus/Master strip, and set its output. Bus outputs can feed
+other buses; circular routes are rejected. Add up to four sends per track and
+choose pre-fader or post-fader. Mute also silences the sends.
+
+A shared effect usually uses a return bus with its effect **Wet Mix = 1**.
+Send several tracks to that bus while their main outputs continue to Master.
+The main Mixer page and separate mixer window show bus and Master faders,
+mute/solo and output peaks.
+
+Each strip supports four ordered built-in inserts: EQ/high-pass, compressor,
+gate, drive, delay, room reverb and digital peak limiter. Expand an insert to
+edit parameters, bypass it, move it earlier, or remove it. The reverb is a
+damped-comb room effect; the limiter sets a digital sample-peak ceiling.
+These are built-in recorder processors, separate from the guitar-preset LV2
+chain.
+
+Master's **Export Tail** adds 0–10 seconds for effect decay. Delay/reverb
+initially supplies two seconds when no preference exists. Track stems include
+track inserts/faders; bus stems include contributing routes and bus processing.
+Both exclude Master inserts. Stereo mix includes Master processing. Files
+begin at project zero for alignment.
+
+In **Freeze & internal reamp**, stop playback and choose a track and tail.
+**Freeze Inserts** creates a float WAV/render strip and locks/mutes the retained
+source. Use the rendered strip for levels, pan, sends and bus routing. Unfreeze
+before editing source audio or inserts. **Unfreeze** restores the original
+source and arming, transfers current render faders/routing, and removes the
+temporary render strip. Source recordings stay available to history/cleanup.
+A free track and clip slot are required.
+
+For **Reamp With Current Tone**, select a raw-input DI track and the desired
+guitar preset. The engine makes an independent copy of that preset graph and
+renders a new float track, initially muted so you can compare it with the
+original. Missing plugins/models/IRs abort the render. Set **Reamp Plugin
+Latency** if the chosen processors introduce a known delay; this advances the
+rendered result by that amount. Automatic arbitrary-plugin latency reporting
+and external hardware reamp loops are not supported here.
+
+Freeze/reamp ranges are limited to thirty minutes plus the chosen tail within
+the project bounds. The status banner reports preparation/render progress;
+Stop requests cancellation. Source recordings are retained and edits support
+Undo. Build, audio comparisons, performance and interface acceptance still
+need validation on the Pi.
+
+### Desktop recording and project tools
+
+Tools includes recording/export encoding, mono/stereo track options, monitoring,
+pre/post-roll, click level/subdivisions, and paired dry/wet tracks. Select a range
+to record a replacement on armed tracks, preserving earlier audio outside it.
+Use Keep/Retry immediately after a take to retain or rerecord it from the same point.
+
+Choose 16-bit PCM, 24-bit PCM, or 32-bit float WAV. Float preserves digital
+headroom; it cannot recover clipping in the audio interface. Track/master meters
+show clipping. Existing files keep their original encoding.
+
+The mouse editor supports multiple clips, source-slip and fade dragging,
+crossfades, reverse/peak normalization, crop/ripple/silence operations, and markers.
+Right-click a clip for common actions. The tool panel docks left/right/below and
+resizes; layout choices are remembered in that browser. **Mix → Open Mixer Window**
+opens another control surface without changing touchscreen navigation.
+
+Latency measurement requires a line-level output connected to the selected
+input, with backing/drums/looper stopped. Input monitoring is muted during the
+test and stays muted afterwards. Disconnect the cable, then choose **Restore
+Input**. The measured compensation is saved in the current project; adjust it
+manually or nudge clips when a plugin adds extra delay.
+
+Implementation bounds and the pending Pi acceptance checklist are in the
+[Recorder roadmap](RECORDER_ROADMAP.md). Timing, throughput, and layout acceptance
+have not been verified on hardware for this release.
+
+### Automation and controller performance
+
+Desktop Workspace Tools includes **Automation & foot control**. Choose a strip
+and parameter, draw or drag its envelope, edit exact times, or build a ramp over
+S–E. Envelopes support Read/Off, bypass, copy/paste, scaling and point thinning.
+Volume/pan/mute/sends interpolate per sample; effect parameters update per
+playback block. Manual track/bus mute still silences a strip.
+
+Choose **Fixed song position** or bind a lane to a clip. Bound point times are
+relative to that clip's start and are active only within its boundaries. Moving
+the clip moves the envelope. Splitting leaves it attached to the original piece.
+Insert automation follows reordered effects; removing an insert removes its lanes
+in the same undoable edit.
+
+To record a performance, create a Read-enabled lane, turn looping off, start
+playback, choose Touch/Latch/Write and **Start Automation Pass**. Perform using the
+lane's slider. Touch restores the existing envelope on release, Latch holds its
+last value until Finish, and Write replaces from the pass start. **Finish Pass**
+or Stop creates one undoable edit. **Cancel Pass** restores the prior envelope.
+Temporary Override lets you audition changes without writing history.
+
+Only one lane is performed at a time. Audio recording, looping and other edits
+wait until the pass finishes. The pass belongs to the Pi and survives closing a
+browser; reopen the recorder to Finish/Cancel. A failed save retains the pass
+for retry. Touch options offers the same simplified performance control.
+
+In Controller settings, assign **Recorder perform active automation lane** to a
+MIDI expression pedal, slider or pot. Start the lane's pass, then move the hardware
+control. MIDI Touch returns after 300 ms without changes. Recorder transport,
+Punch, Next Take and Undo/Redo can be assigned to switches. Save the punch range
+and controller track in Automation & foot control. Detailed external parameter
+feedback, independent per-track MIDI mapping and MIDI clock sync remain pending.
+
+### Project import, copies and templates
+
+Files offers local audio import; desktop also accepts dropping one file onto the
+recorder. Browser uploads are limited to 64 MB. The Pi-library picker can import
+an existing source WAV; it imports that source file rather than rendering the
+other project's edited arrangement. Imports are copied into private project
+media and converted to the project's sample rate. WAV PCM16/24 and float32,
+mono/stereo, work directly. With system libsndfile, other formats supported by
+that decoder can be imported as well. Codec availability depends on the Pi build.
+
+Choose project start, playhead, or a Broadcast WAV's original time reference.
+Timestamp placement requires a supported Broadcast WAV with a time reference
+within 24 hours. Larger source files already on the Pi can use library import,
+within the two-hour/RIFF limits. Stop cancels decoding/conversion once the upload
+has arrived; it does not cancel the browser's network upload.
+
+**Save As** makes a self-contained project copy and opens it. **Duplicate Project**
+leaves the current project open. Both retain source media, history and saved
+versions, and reject missing required media. **Save Template** preserves empty
+track setup, routing and mixer effects, removing recorded clips and song-specific
+cues/automation. **Projects** searches/sorts recordings and templates, shows their
+storage use, and offers **New From Template**. Recent order is local to the browser.
+
+### Audio processing and timing previews
+
+Desktop Tools, or Touch Edit Controls, includes **Audio cleanup & analysis**.
+Analyze one clip for silence, onsets, DC offset and an approximate tempo. Check
+estimates by ear before applying tempo. Strip Silence keeps grouped partners
+aligned and leaves source audio available to Undo.
+
+**Process with preview** offers DC removal, soft noise-gate cleanup, isolated-click
+repair, pitch shift, pitch-preserving stretch, and Fit Phrase to Bars. Pitch/stretch
+requires system SoundTouch, an 8–48 kHz project, clips of 200 ms–10 minutes,
+0.5–2x duration and ±12 semitones. Grouped clips process together.
+
+Desktop also offers onset-based Quantize with strength control and manual stretch
+markers. Drag orange destination markers or enter source/destination seconds
+relative to the clip. Endpoints stay fixed. Segments need at least 200 ms and
+0.5–2x stretch; joins use 2 ms tapers. Unsafe quantization candidates are skipped.
+Timing correction requires grouped clips with matching boundaries. Listen to
+joins before applying, especially sustained notes. Automatic tempo-following
+musical-time clip modes are still pending.
+
+Render first, audition the processed source, then **Apply** or **Discard**. The
+browser audio player auditions before clip gain and mixer effects. Apply changes
+the group once, with Undo; a changed project requires a fresh preview. Stop
+cancels offline rendering. Unapplied previews are temporary and not archived;
+unused-media review can remove leftovers after a restart.
+
 ### Mix, export, and recover
 
-Use **Export Stem** in Mix for an individual track or **Export Stereo Mix** in
-Files for the combined project. Track level/pan and mute/solo affect your mix;
-check them before exporting. Open the result on your computer to confirm it is
-the intended take. Retain the project and source recordings if you want to make
-different edits later; a stereo export is not an editable multitrack project.
+Files' **Export audio** chooses a stereo mix, processed/dry track, bus, or batch
+of aligned stems in a TAR download. Choose the whole song, S–E or a named section,
+sample rate, PCM16/24 or float32, TPDF dither, peak normalization, headroom, effect
+tail and silent end padding. Stems share start/end points. Dry stems preserve
+clip edits while bypassing faders, pan, effects, sends and automation. Processed
+track stems include track inserts, fader and pan; bus/master inserts are excluded.
+Individual stem normalization changes their relative levels.
+
+Exports run in the background with progress and **Cancel Export**. Recording
+waits for export to finish; playback can continue. Final sample-peak/clipping
+statistics are shown, with integrated LUFS/true peak when system libebur128 is
+available. Peak normalization is separate from loudness normalization. Listen to
+the downloaded files before archiving the session.
+
+**Download Portable Project** packages the manifest, required/retained media,
+history and saved versions in an uncompressed TAR. Extract its contents into a
+new project directory under `recordings/` on another Pi-MFX installation, then
+refresh Projects. Keep a backup when transferring; this UI does not upload TAR
+archives. **Download Project Summary** writes tempo, tuning, track information
+and notes as JSON. Projects now use manifest version 6; older Pi-MFX builds may
+not open them. Use a compatible build and the original project sample rate.
 
 If recording stops because storage becomes unavailable, restore storage access
 and reopen the project after restarting Pi-MFX. Keep recovery data until you have

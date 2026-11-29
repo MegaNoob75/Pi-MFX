@@ -80,6 +80,19 @@ int main() {
     assert(!finalBlock.playing);
     assert(finalBlock.speed == 0.0);
 
+    transport.setBpm(120); transport.setTimeSignature(6, 8); transport.play(true);
+    assert(transport.beginAudioBlock(64).timelineFrame == -72000); // Six eighth-note beats.
+    pimfx::TransportBlock recorder;
+    recorder.bpm = 96; recorder.beatsPerBar = 3; recorder.beatUnit = 8; recorder.countInBars = 2;
+    recorder.timelineFrame = 12345; recorder.playing = true; recorder.looping = true; recorder.loopEnd = 20000;
+    transport.followRecorder(&recorder, 16384);
+    json = transport.state();
+    assert(json["clockSource"].asString() == "recorder");
+    assert(json["timelineSamplePosition"].asInt64() == 8729);
+    assert(json["bpm"].asInt() == 96 && json["beatsPerBar"].asInt() == 3 && json["beatUnit"].asInt() == 8);
+    transport.followRecorder(nullptr, 0);
+    assert(transport.state()["clockSource"].asString() == "internal");
+
     std::cout << "MusicalTransport tests passed\n";
     return 0;
 }

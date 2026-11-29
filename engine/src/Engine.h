@@ -78,6 +78,7 @@ public:
     Json backingState() const;
     Json looperState(bool includeDetails = true) const;
     Json recorderState(bool includeDetails = true) const;
+    bool recorderImport(const std::string& name, const std::string& bytes, const Json& options, std::string& error);
     Json drumState(bool includeDetails = true) const;
     Json catalogState(bool includePorts) const;
     Json audioDevicesState();
@@ -107,7 +108,7 @@ public:
                       std::string& name, std::string& error) const;
     bool recorderCommand(const std::string& command, const Json& payload, std::string& error);
     bool recorderExport(const std::string& kind, const std::string& trackId,
-                        std::string& path, std::string& name, std::string& error);
+                        std::string& path, std::string& name, std::string& error, const Json& options = Json::object());
     bool drumImport(unsigned voice, const std::string& name, const std::string& bytes, std::string& error);
     bool drumLibraryImport(const std::string& relative, const std::string& bytes, Json& result, std::string& error);
     bool drumLibraryRead(const std::string& relative, std::string& bytes, std::string& error) const;
@@ -364,6 +365,8 @@ private:
                                     const Chain* retained = nullptr,
                                     const std::string& recreatedSlotId = "",
                                     const ChainBuildContext* background = nullptr);
+    bool reampRecorder(const Json& payload, std::string& error);
+    void processOfflineChain(Chain& chain, float* left, float* right, unsigned frames, const TransportBlock& transport);
     Preset recalledPresetUnlocked(const Preset& preset) const;
     ChainBuildContext preloadContextUnlocked(const Preset& preset) const;
     std::string preloadKey(const Preset& preset, const ChainBuildContext& context) const;

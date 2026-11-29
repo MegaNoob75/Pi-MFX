@@ -86,7 +86,7 @@ double MusicalTransport::tapAt(std::chrono::steady_clock::time_point now) {
 
 int64_t MusicalTransport::countInFrames(double bpm, int beatsPerBar, unsigned sampleRate) const noexcept {
     const double beats = static_cast<double>(countInBars_.load(std::memory_order_relaxed) * beatsPerBar);
-    return static_cast<int64_t>(std::llround(beats * 60.0 * sampleRate / bpm));
+    return static_cast<int64_t>(std::llround(beats * 60.0 * sampleRate / bpm * 4.0 / beatUnit_.load()));
 }
 
 void MusicalTransport::play(bool restartTimeline) noexcept {
@@ -107,6 +107,7 @@ TransportBlock MusicalTransport::beginAudioBlock(unsigned frames) noexcept {
     block.bpm = bpm();
     block.beatsPerBar = static_cast<double>(beatsPerBar_.load(std::memory_order_acquire));
     block.beatUnit = beatUnit_.load(std::memory_order_acquire);
+    block.countInBars = countInBars_.load();
     block.framesPerSecond = static_cast<double>(sampleRate_.load(std::memory_order_acquire));
     block.framesPerBeat = block.framesPerSecond * 60.0 / block.bpm * 4.0 / block.beatUnit;
     block.playing = playing_.load(std::memory_order_acquire);
@@ -159,7 +160,7 @@ int64_t MusicalTransport::publishedTimeline() const noexcept {
 
 float MusicalTransport::metronomeSample(const TransportBlock& block, unsigned frameOffset) const noexcept {
     if (!block.playing || !block.metronomeEnabled) return 0.0f;
-    const double absoluteFrame = static_cast<double>(block.timelineFrame + static_cast<int64_t>(frameOffset));
+    const double absoluteFrame = static_cast<double>(block.timelineAt(frameOffset));
     const double beatNumber = std::floor(absoluteFrame / block.framesPerBeat);
     const double beatStart = beatNumber * block.framesPerBeat;
     const double intoBeat = absoluteFrame - beatStart;
@@ -173,23 +174,34 @@ float MusicalTransport::metronomeSample(const TransportBlock& block, unsigned fr
         * std::sin(2.0 * kPi * frequency * intoBeat / block.framesPerSecond));
 }
 
+void MusicalTransport::followRecorder(const TransportBlock* block, unsigned frames) noexcept {
+    if (!block) { recorderClock_.store(false, std::memory_order_release); return; }
+    recorderFrame_.store(block->timelineAt(block->playing ? frames : 0));
+    recorderBpmMilli_.store(static_cast<uint32_t>(block->bpm * 1000));
+    recorderBeats_.store(static_cast<int>(block->beatsPerBar)); recorderUnit_.store(block->beatUnit); recorderCountIn_.store(block->countInBars);
+    recorderReady_.store(block->playing); recorderCountingIn_.store(block->countingIn);
+    recorderClock_.store(true, std::memory_order_release);
+}
+
 bool MusicalTransport::beatPulse() const noexcept {
-    if (!playing()) return false;
-    const double bpmValue = bpm();
-    const int unit = beatUnit_.load(std::memory_order_relaxed);
+    const bool external = recorderClock_.load(std::memory_order_acquire);
+    if (!(external ? recorderReady_.load() : playing())) return false;
+    const double bpmValue = external ? recorderBpmMilli_.load() / 1000.0 : bpm();
+    const int unit = external ? recorderUnit_.load() : beatUnit_.load(std::memory_order_relaxed);
     const unsigned rate = sampleRate_.load(std::memory_order_relaxed);
     const double framesPerBeat = static_cast<double>(rate) * 60.0 / bpmValue * 4.0 / unit;
-    double phase = std::fmod(static_cast<double>(publishedTimeline()), framesPerBeat);
+    double phase = std::fmod(static_cast<double>(external ? recorderFrame_.load() : publishedTimeline()), framesPerBeat);
     if (phase < 0.0) phase += framesPerBeat;
     return phase < rate * 0.08;
 }
 
 Json MusicalTransport::state() const {
-    const double bpmValue = bpm();
-    const int beats = beatsPerBar_.load(std::memory_order_acquire);
-    const int unit = beatUnit_.load(std::memory_order_acquire);
+    const bool external = recorderClock_.load(std::memory_order_acquire);
+    const double bpmValue = external ? recorderBpmMilli_.load() / 1000.0 : bpm();
+    const int beats = external ? recorderBeats_.load() : beatsPerBar_.load(std::memory_order_acquire);
+    const int unit = external ? recorderUnit_.load() : beatUnit_.load(std::memory_order_acquire);
     const unsigned rate = sampleRate_.load(std::memory_order_acquire);
-    const int64_t timeline = publishedTimeline();
+    const int64_t timeline = external ? recorderFrame_.load() : publishedTimeline();
     const double framesPerBeat = static_cast<double>(rate) * 60.0 / bpmValue * 4.0 / unit;
     const double musicalBeat = static_cast<double>(timeline) / framesPerBeat;
     const int64_t bar = static_cast<int64_t>(std::floor(musicalBeat / beats));
@@ -198,19 +210,19 @@ Json MusicalTransport::state() const {
     Json json = Json::object();
     json.set("type", "transport");
     json.set("bpm", bpmValue);
-    json.set("playing", playing());
-    json.set("countingIn", playing() && timeline < 0);
+    json.set("playing", external ? recorderReady_.load() : playing());
+    json.set("countingIn", external ? recorderCountingIn_.load() : playing() && timeline < 0);
     json.set("samplePosition", std::max<int64_t>(0, timeline));
     json.set("timelineSamplePosition", timeline);
     json.set("bar", bar + 1);
     json.set("beat", barBeat + 1.0);
     json.set("beatsPerBar", beats);
     json.set("beatUnit", unit);
-    json.set("countInBars", countInBars_.load(std::memory_order_acquire));
+    json.set("countInBars", external ? recorderCountIn_.load() : countInBars_.load(std::memory_order_acquire));
     json.set("metronomeEnabled", metronomeEnabled_.load(std::memory_order_acquire));
     json.set("quantizationEnabled", quantizationEnabled());
     json.set("beatPulse", beatPulse());
-    json.set("clockSource", "internal");
+    json.set("clockSource", external ? "recorder" : "internal");
     return json;
 }
 

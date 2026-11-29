@@ -3469,10 +3469,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function hasOnlyKeys(
     value: Record<string, unknown>,
-    keys: readonly string[]
+    keys: readonly string[],
+    optionalKeys: readonly string[] = []
 ): boolean {
     const actual = Object.keys(value).sort();
-    const expected = [...keys].sort();
+    const expected = [...keys, ...optionalKeys.filter((key) => Object.prototype.hasOwnProperty.call(value, key))].sort();
     return actual.length === expected.length
         && actual.every((key, index) => key === expected[index]);
 }
@@ -3693,8 +3694,8 @@ export function validateMultiFXTheme(
     const upgraded = upgradeLegacyTheme(value);
     if (!isRecord(upgraded)
         || !hasOnlyKeys(upgraded, [
-            "name", "author", "version", "colors", "appearance", "paletteProfile", "paletteOverrides"
-        ])) return undefined;
+            "name", "author", "version", "colors", "appearance"
+        ], ["paletteProfile", "paletteOverrides"])) return undefined;
 
     const source = upgraded;
     const colors = source.colors;

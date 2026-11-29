@@ -93,6 +93,20 @@ test('palette tracking rejects unknown profiles and arbitrary override paths', (
     assert.equal(theme.validateMultiFXTheme({ ...base(), paletteOverrides: ['__proto__.value'] }), undefined);
 });
 
+test('palette metadata is optional independently while required and unknown fields remain checked', () => {
+    for (const omitted of [['paletteProfile'], ['paletteOverrides'], ['paletteProfile', 'paletteOverrides']]) {
+        const input = base();
+        for (const key of omitted) delete input[key];
+        const original = plain(input);
+        const loaded = theme.validateMultiFXTheme(input);
+        assert.ok(loaded, omitted.join(', '));
+        assert.deepEqual(plain(input), original, 'validation must not mutate imported data');
+    }
+    const missing = base(); delete missing.appearance;
+    assert.equal(theme.validateMultiFXTheme(missing), undefined);
+    assert.equal(theme.validateMultiFXTheme({ ...base(), unexpected: true }), undefined);
+});
+
 test('a light set to None cannot keep an animation after import', () => {
     const edited = base();
     edited.appearance.controls.switchStyle = 'footswitch';

@@ -43,7 +43,11 @@ but also works from phones, tablets, and computers on the same trusted network.
 - One stereo looper with free/beat/bar operation, count-in, overdub, undo/redo,
   mute, save, export, and a saved-loop library
 - Multitrack recorder for raw/processed guitar, backing, drums, and master,
-  with projects, arming, mute/solo, level/pan, takes, and export
+  with projects, overdubs, project tempo/count-in, global looping, loop-pass
+  capture/live layering, independent playback loops, mono/24-bit/float files,
+  nondestructive clip/range editing, precise S/E selection, branching history/checkpoints/snapshots, and export;
+  separate touchscreen and mouse/keyboard desktop layouts (new recorder
+  workflows await Pi validation; see [roadmap](RECORDER_ROADMAP.md))
 - Drum machine with user samples, kits, 16/32/64-step patterns, velocity,
   accents, swing, humanization, fills, four variations, and song chains
 - Hardware actions and visible states for transport, backing, looper, recorder,
@@ -98,3 +102,20 @@ Implementation in the repository is not the same as Raspberry Pi sign-off.
 Actual audio formats, LV2 plugins, touch/encoder behavior, CPU load, latency,
 storage performance, and XRuns must be validated on the target Pi.
 Maintainer release and device-validation work is covered in [Development](DEV_FLOW.md).
+
+Recorder phases 6–8 are implemented in source: take lanes, retained punch
+alternatives, take audition/comping, section insertion/reordering, eight mixer
+buses with pre/post track sends, built-in ordered inserts, mix snapshots,
+float-audio freezing/unfreezing, internal DI reamping through an independent
+guitar-preset graph, and mix/track/bus exports with tails. Detailed controls are
+desktop-first. Source checks passed; compilation, regression execution and
+audio/UI/performance acceptance remain pending on the Pi.
+
+Final-chunk source additions include authored and clip-bound automation,
+Touch/Latch/Write/Override performance passes with MIDI expression assignment,
+audio import/conversion, configurable mix/range/batch exports and optional
+loudness analysis, portable projects, Save As/duplication/templates, project
+search/storage information, cleanup and pitch/stretch/timing previews. The exact
+remaining feature scope and hardware acceptance are tracked in
+[RECORDER_PHASES_9_12.md](RECORDER_PHASES_9_12.md); this is not a claim that phases
+9–12 are complete or validated.

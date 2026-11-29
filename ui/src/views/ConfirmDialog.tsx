@@ -7,6 +7,9 @@ export function ConfirmDialog({
     confirmLabel = "OK",
     danger = false,
     showCancel = true,
+    className = "",
+    contentMaxHeight = "42vh",
+    initialFocus = "first-control",
     onCancel,
     onConfirm
 }: {
@@ -16,6 +19,9 @@ export function ConfirmDialog({
     confirmLabel?: string;
     danger?: boolean;
     showCancel?: boolean;
+    className?: string;
+    contentMaxHeight?: string;
+    initialFocus?: "first-control" | "dialog";
     onCancel: () => void;
     onConfirm: () => void;
 }) {
@@ -26,14 +32,17 @@ export function ConfirmDialog({
     cancelRef.current = onCancel;
     useEffect(() => {
         const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        card.current?.querySelector<HTMLButtonElement>("button")?.focus();
+        const focusable = () => Array.from(card.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex='-1'])") ?? []).filter((element) => element.getClientRects().length > 0);
+        // Browsing dialogs can take focus without opening the Pi keyboard on
+        // their first search field. Tab still enters the normal control order.
+        (initialFocus === "dialog" ? card.current : focusable()[0] ?? card.current)?.focus({ preventScroll: true });
         const keydown = (event: KeyboardEvent) => {
             if (event.key === "Escape") {
                 event.preventDefault(); event.stopPropagation(); cancelRef.current();
             } else if (event.key === "Tab") {
-                const buttons = Array.from(card.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+                const buttons = focusable();
                 if (!buttons.length) return;
-                const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                const index = buttons.indexOf(document.activeElement as HTMLElement);
                 const next = event.shiftKey ? (index <= 0 ? buttons.length - 1 : index - 1) : (index + 1) % buttons.length;
                 event.preventDefault(); buttons[next].focus();
             }
@@ -52,10 +61,10 @@ export function ConfirmDialog({
     }, []);
     return (
         <div className="mfx-overlay">
-            <div ref={card} className="mfx-overlay-card" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={body ? bodyId : undefined}>
+            <div ref={card} tabIndex={-1} className={`mfx-overlay-card ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={body ? bodyId : undefined}>
                 <div id={titleId} className={`mfx-overlay-title${danger ? " danger" : ""}`}>{title}</div>
                 {body && <p id={bodyId} className="muted" style={{ margin: 0 }}>{body}</p>}
-                {children && <div style={{ maxHeight: "42vh", overflow: "auto" }}>{children}</div>}
+                {children && <div style={{ maxHeight: contentMaxHeight, overflow: "auto" }}>{children}</div>}
                 <div className="row" style={{ justifyContent: "flex-end" }}>
                     {showCancel && <button type="button" className="btn" onClick={onCancel}>CANCEL</button>}
                     <button

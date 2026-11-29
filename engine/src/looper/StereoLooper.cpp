@@ -466,7 +466,7 @@ void StereoLooper::process(const float* const* input, unsigned inputChannels,
     const float feedback = feedbackMilli_.load(std::memory_order_relaxed) / 1000.0f;
     const unsigned rate = sampleRate_.load(std::memory_order_relaxed);
     for (unsigned frame = 0; frame < frames; ++frame) {
-        const int64_t timeline = transport ? transport->timelineFrame + static_cast<int64_t>(frame) : frame;
+        const int64_t timeline = transport ? transport->timelineAt(frame) : frame;
         if (!leased && pending_ && timeline >= pendingFrame_) {
             pending_ = false;
             beginAction(pendingAction_, pendingPreparedBuffer_);

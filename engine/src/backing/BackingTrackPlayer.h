@@ -45,7 +45,7 @@ public:
 
     /// Realtime callback entry: atomics and preallocated memory only.
     void render(float* const* outputs, unsigned channels, unsigned frames,
-                float* const* sourceTap = nullptr, unsigned tapChannels = 0);
+                float* const* sourceTap = nullptr, unsigned tapChannels = 0, unsigned startOffset = 0);
     Json state() const;
     bool available() const;
 

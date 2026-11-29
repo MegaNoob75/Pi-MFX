@@ -1,0 +1,402 @@
+.recorder-view .recorder-workspace-bar,
+.recorder-view .recorder-editor-toolbar,
+.recorder-view .recorder-button-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.recorder-workspace-bar > select { margin-left: auto; }
+.recorder-view select, .recorder-view input[type=number] { min-width: 0; width: 100%; color: var(--mfx-text); background: var(--mfx-surface); border: 1px solid var(--mfx-border); border-radius: 5px; padding: 6px; }
+.recorder-workspace-bar > select, .recorder-editor-toolbar > select { width: auto; }
+.recorder-view .recorder-playback { grid-template-columns: auto auto auto minmax(80px, 1fr) auto auto; }
+.recorder-options { flex: 0 0 auto; }
+.recorder-options summary, .recorder-advanced-edit summary { cursor: pointer; font-weight: 700; }
+.recorder-options-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; align-items: end; padding-top: 8px; }
+.recorder-options-grid > .recorder-button-group { grid-column: 1 / -1; }
+.recorder-options-grid > .recorder-loop-advanced { grid-column: 1 / -1; }
+.recorder-loop-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 8px; max-width: 440px; }
+.recorder-bar-shortcuts > span { font-size: .7rem; }
+
+.recorder-view .recorder-editor { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.recorder-editor-toolbar { flex: 0 0 auto; }
+.recorder-editor-toolbar > .field { width: 110px; }
+.recorder-editor-toolbar > select { max-width: 210px; }
+.recorder-arrangement { flex: 1 1 0; min-height: 110px; overflow: auto; position: relative; border: 1px solid var(--mfx-border); border-radius: 5px; }
+.recorder-focused-wave { flex: 1 1 0; min-height: 110px; }
+.recorder-focused-wave .waveform-timeline { height: 100%; }
+.recorder-arrange-content { min-height: 100%; }
+.recorder-arrange-row { display: grid; grid-template-columns: 170px minmax(0, 1fr); min-height: 78px; border-bottom: 1px solid var(--mfx-border); }
+.recorder-track-header { position: sticky; left: 0; z-index: 4; display: grid; align-content: center; gap: 5px; padding: 7px; background: var(--mfx-surface); border-right: 1px solid var(--mfx-border); overflow: hidden; }
+.recorder-track-header strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .8rem; }
+.recorder-header-controls { display: flex; gap: 4px; }
+.recorder-arrange-lane { position: relative; min-width: 0; background: color-mix(in srgb, var(--mfx-surface) 70%, transparent); }
+.recorder-ruler-row { position: sticky; top: 0; z-index: 5; min-height: 28px; background: var(--mfx-surface); }
+.recorder-ruler-row .recorder-track-header { font-size: .6rem; }
+.recorder-ruler { position: relative; cursor: crosshair; overflow: hidden; min-height: 28px; }
+.recorder-ruler > span { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--mfx-border); padding: 5px; font-size: .7rem; pointer-events: none; }
+.recorder-ruler-marker { position: absolute; bottom: 0; padding: 0; width: 16px; min-width: 0; height: 16px; border: 0; background: transparent; color: var(--mfx-selected); cursor: pointer; z-index: 2; }
+.recorder-audio-clip { position: absolute; top: 5px; bottom: 5px; min-width: 5px; overflow: hidden; border: 1px solid var(--mfx-cyan); border-radius: 4px; background: color-mix(in srgb, var(--mfx-cyan) 20%, var(--mfx-surface)); cursor: grab; touch-action: pan-x pan-y; outline-offset: -2px; }
+.recorder-desktop .recorder-audio-clip { touch-action: none; }
+.recorder-audio-clip.selected { border: 2px solid var(--mfx-selected); background: color-mix(in srgb, var(--mfx-selected) 25%, var(--mfx-surface)); z-index: 2; }
+.recorder-audio-clip.muted-clip { opacity: .5; }
+.recorder-audio-clip.locked { cursor: default; }
+.recorder-clip-wave { width: 100%; height: 100%; pointer-events: none; }
+.recorder-clip-wave line { stroke: var(--mfx-cyan); stroke-width: 1; }
+.recorder-clip-title { position: absolute; left: 8px; top: 2px; right: 5px; font-size: .65rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px var(--mfx-surface); pointer-events: none; }
+.recorder-trim-handle { position: absolute; width: 7px; top: 0; bottom: 0; cursor: ew-resize; background: color-mix(in srgb, var(--mfx-cyan) 35%, transparent); }
+.recorder-trim-handle.left { left: 0; }
+.recorder-trim-handle.right { right: 0; }
+.recorder-timeline-cursor { position: absolute; top: 0; bottom: 0; width: 1px; z-index: 3; background: var(--mfx-selected); pointer-events: none; }
+.recorder-loop-shade { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--mfx-selected) 12%, transparent); border-inline: 1px solid var(--mfx-selected); pointer-events: none; }
+.recorder-clip-inspector { flex: 0 0 auto; max-height: 42%; overflow: auto; border-top: 1px solid var(--mfx-border); padding-top: 8px; }
+.recorder-quick-edits { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.recorder-quick-edits > strong { flex: 1 0 100%; font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recorder-view .recorder-edit-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); border: 0; margin: 0; padding: 8px 0 0; gap: 8px; }
+.recorder-edit-controls > strong { display: none; }
+.recorder-advanced-edit { margin-top: 8px; }
+.recorder-touch .recorder-workspace-bar > strong { display: none; }
+.recorder-touch .recorder-status { grid-template-columns: 1fr 2fr 1fr; }
+.recorder-touch .recorder-status > div:nth-child(n+4) { display: none; }
+.recorder-touch .recorder-status strong { font-size: .95rem; }
+.recorder-touch .recorder-options { padding: 7px; max-height: 170px; overflow: auto; }
+.recorder-touch .recorder-options-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.recorder-touch .recorder-arrange-row { grid-template-columns: 100px minmax(0, 1fr); min-height: 54px; }
+.recorder-touch .recorder-ruler-row { min-height: 28px; }
+.recorder-touch .recorder-quick-edits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.recorder-touch .recorder-quick-edits > strong { grid-column: 1 / -1; }
+.recorder-touch .recorder-quick-edits .btn { min-height: 42px; padding: 5px; font-size: .75rem; }
+.recorder-touch .recorder-main-actions { display: flex; flex-wrap: wrap; }
+.recorder-touch .recorder-main-actions > .btn-danger { display: none; }
+.recorder-touch .recorder-main-actions > .muted { flex: 1 0 100%; font-size: .75rem; }
+.recorder-view.recorder-desktop { gap: 5px; }
+.recorder-mixer-window { display: flex; flex-direction: column; height: 100dvh; padding: 8px; }
+.recorder-mixer-window > .recorder-view { flex: 1; min-height: 0; }
+.recorder-desktop .btn { min-width: 0; min-height: 28px; padding: 4px 8px; font-size: .72rem; }
+.recorder-desktop .panel { padding: 8px; }
+.recorder-desktop .recorder-status { padding: 5px 8px; }
+.recorder-desktop .recorder-status strong { font-size: .9rem; }
+.recorder-desktop .recorder-status .muted { font-size: .6rem; }
+.recorder-desktop .recorder-tabs { display: flex; gap: 4px; }
+.recorder-desktop .recorder-tabs .btn { min-width: 90px; }
+.recorder-desktop .recorder-playback .btn { min-height: 30px; }
+.recorder-desktop .recorder-options { padding: 5px 8px; max-height: 155px; overflow: auto; }
+.recorder-desktop .field { gap: 2px; }
+.recorder-desktop .field > span { font-size: .6rem; }
+.recorder-desktop select, .recorder-desktop input[type=number] { padding: 3px 5px; min-height: 26px; font-size: .75rem; }
+.recorder-desktop .recorder-editor-toolbar { gap: 5px; }
+.recorder-desktop .recorder-editor-toolbar > .field { display: flex; align-items: center; gap: 5px; width: 140px; }
+.recorder-desktop .recorder-edit-controls { grid-template-columns: repeat(auto-fit, minmax(95px, 1fr)); }
+.recorder-desktop .recorder-mixer { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
+.recorder-desktop .recorder-strip { padding: 7px; gap: 6px; }
+.recorder-desktop .recorder-strip > strong { font-size: .85rem; }
+.recorder-desktop .recorder-header-controls .btn { width: 28px; padding: 2px; }
+.recorder-tools { overflow: auto; min-width: 240px; max-width: 48vw; border: 1px solid var(--mfx-border); border-radius: 5px; padding: 8px; background: var(--mfx-surface); resize: horizontal; align-self: stretch; }
+.recorder-tools-content > input, .recorder-tools-content > select, .recorder-tools details > select { width: 100%; margin: 5px 0; }
+.recorder-tools details { border-top: 1px solid var(--mfx-border); margin-top: 8px; padding-top: 6px; }
+.recorder-tools summary { font-weight: 700; cursor: pointer; font-size: .8rem; margin-bottom: 5px; }
+.recorder-tool-heading { display: flex; align-items: center; gap: 5px; font-size: .7rem; }
+.recorder-tool-heading > select { width: auto; margin-left: auto; }
+.recorder-tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.recorder-tools-grid > label { font-size: .75rem; }
+
+.recorder-tools output { display: block; font-size: .8rem; padding: 5px; }
+.recorder-tools p { font-size: .75rem; }
+.recorder-desktop .recorder-editor:not(.tools-closed) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(120px, 1fr) auto auto; }
+.recorder-desktop .recorder-editor > .recorder-editor-toolbar { grid-column: 1 / -1; grid-row: 1; }
+.recorder-desktop .recorder-editor > .recorder-range-workspace { grid-column: 1 / -1; grid-row: 2; }
+.recorder-desktop .recorder-editor > .recorder-arrangement { grid-column: 1; grid-row: 3; }
+.recorder-desktop .recorder-editor > .recorder-clip-inspector { grid-column: 1; grid-row: 4; max-height: 170px; resize: vertical; }
+.recorder-desktop .recorder-editor > .recorder-tools { grid-column: 2; grid-row: 3 / 5; }
+.recorder-desktop .recorder-editor > .recorder-shortcuts { grid-column: 1 / -1; grid-row: 5; }
+.recorder-desktop .recorder-editor.tools-left { grid-template-columns: auto minmax(0, 1fr); }
+.recorder-desktop .tools-left > .recorder-tools { grid-column: 1; }
+.recorder-desktop .tools-left > .recorder-arrangement, .recorder-desktop .tools-left > .recorder-clip-inspector { grid-column: 2; }
+.recorder-desktop .recorder-editor.tools-bottom { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(120px, 1fr) auto auto auto; }
+.recorder-desktop .tools-bottom > .recorder-tools { grid-column: 1; grid-row: 5; min-width: 0; width: 100%; max-width: none; max-height: 35vh; resize: vertical; }
+.recorder-desktop .tools-bottom > .recorder-shortcuts { grid-row: 6; }
+.recorder-desktop .recorder-arrange-row { min-height: var(--recorder-track-height, 78px); }
+.recorder-desktop .recorder-ruler-row { min-height: 28px; }
+.recorder-context-target { position: absolute; inset: 0; z-index: 1; }
+.recorder-trim-handle { z-index: 3; }
+.recorder-fade-handle { position: absolute; top: 0; width: 9px; height: 11px; background: var(--mfx-selected); cursor: ew-resize; z-index: 4; }
+.recorder-repeat-handle { position: absolute; bottom: 0; right: 0; width: 15px; height: 15px; background: var(--mfx-surface); cursor: ew-resize; font-size: 12px; text-align: center; z-index: 4; }
+.recorder-range-shade { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--mfx-cyan) 15%, transparent); border-inline: 1px dashed var(--mfx-cyan); pointer-events: none; }
+.recorder-dropout-marker { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--mfx-danger) 65%, transparent); pointer-events: none; z-index: 3; }
+.recorder-context-menu { position: fixed; z-index: 1000; display: grid; width: 210px; padding: 6px; gap: 3px; background: var(--mfx-surface); border: 1px solid var(--mfx-border); box-shadow: 0 5px 20px #0008; }
+.recorder-context-menu .btn { min-height: 28px; text-transform: capitalize; font-size: .75rem; }
+.recorder-source-meters { display: flex; gap: 12px; }
+.recorder-source-meters label { display: grid; flex: 1; font-size: .65rem; }
+.recorder-source-meters meter { width: 100%; height: 14px; }
+.recorder-source-meters strong { color: var(--mfx-danger); }
+.recorder-clip-alert { color: var(--mfx-danger); }
+.recorder-strip meter { width: 100%; }
+.recorder-unused-media { max-height: 120px; overflow: auto; overflow-wrap: anywhere; padding-left: 16px; font-size: .65rem; }
+.recorder-touch .recorder-take-review .btn { min-height: 36px; }
+@media (max-height: 720px) {
+    .recorder-desktop .tools-bottom > .recorder-tools { max-height: 45vh; }
+    .recorder-desktop .tools-bottom > .recorder-clip-inspector { max-height: 80px; }
+}
+@media (max-width: 760px) {
+    .recorder-view .recorder-playback { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .recorder-view .recorder-playback > input { grid-column: 1 / 3; }
+    .recorder-view .recorder-playback > .btn:last-child { grid-column: auto; }
+    .recorder-touch .recorder-status { grid-template-columns: 1fr 1fr; }
+    .recorder-touch .recorder-options-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .recorder-touch .recorder-track > .btn:nth-last-child(-n+2) { display: block; }
+    .recorder-touch .recorder-tab.recorder-editor { min-height: 380px; overflow: auto; }
+    .recorder-clip-inspector { max-height: 210px; }
+}
+
+.recorder-hover-help { display: inline-flex; align-items: center; gap: 5px; font-size: .85rem; white-space: nowrap; }
+
+.recorder-ruler { touch-action: none; user-select: none; }
+.recorder-ruler > span { color: var(--mfx-text); white-space: nowrap; }
+.recorder-playhead-grip { position: absolute; top: 0; bottom: 0; width: 28px; margin-left: -14px; z-index: 4; cursor: ew-resize; touch-action: none; }
+.recorder-playhead-grip::after { content: ""; position: absolute; left: 8px; top: 0; width: 12px; height: 14px; background: var(--mfx-selected); clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); }
+.recorder-playhead-grip:focus-visible { outline: 2px solid var(--mfx-selected); outline-offset: -2px; }
+.recorder-touch .recorder-ruler, .recorder-touch .recorder-ruler-row { min-height: 40px; }
+.recorder-touch .recorder-playhead-grip { width: 40px; margin-left: -20px; }
+.recorder-touch .recorder-playhead-grip::after { left: 14px; }
+
+.recorder-playhead-line-hit { position: absolute; top: 0; bottom: 0; width: 14px; margin-left: -7px; z-index: 3; cursor: ew-resize; touch-action: none; }
+.recorder-touch .recorder-playhead-line-hit { width: 24px; margin-left: -12px; }
+
+/* Desktop workspace commands use compact rows; touchscreen controls stay large. */
+.recorder-desktop .recorder-tools { position: relative; padding: 0; overflow: visible; resize: none; min-height: 120px; box-sizing: border-box; }
+.recorder-tools-content { width: 100%; height: 100%; overflow: auto; padding: 8px; box-sizing: border-box; }
+.recorder-tool-actions { display: block; list-style: none; padding: 0; margin: 6px 0; border-block: 1px solid var(--mfx-border); }
+.recorder-tool-actions > li + li { border-top: 1px solid color-mix(in srgb, var(--mfx-border) 50%, transparent); }
+.recorder-desktop .recorder-tool-command { display: block; width: 100%; min-width: 0; min-height: 25px; height: auto; padding: 4px 7px; border: 0; border-radius: 0; box-shadow: none; text-align: left; text-transform: none; white-space: normal; background: transparent; color: var(--mfx-text); font: inherit; font-size: .75rem; line-height: 1.3; cursor: pointer; }
+.recorder-desktop .recorder-tool-command:hover:not(:disabled), .recorder-desktop .recorder-tool-command:focus-visible { background: color-mix(in srgb, var(--mfx-selected) 18%, var(--mfx-surface)); outline: 1px solid var(--mfx-selected); outline-offset: -1px; }
+.recorder-desktop .recorder-tool-command:disabled { opacity: .45; cursor: default; }
+.recorder-tools-resize-edge { position: absolute; z-index: 8; touch-action: none; user-select: none; }
+.dock-right > .recorder-tools-resize-edge { left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+.dock-left > .recorder-tools-resize-edge { right: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+.dock-bottom > .recorder-tools-resize-edge { top: -4px; left: 0; right: 0; height: 8px; cursor: ns-resize; }
+.recorder-tools-resize-edge:hover, .recorder-tools-resize-edge:focus-visible { background: color-mix(in srgb, var(--mfx-selected) 40%, transparent); outline: none; }
+.recorder-desktop .tools-bottom > .recorder-tools { resize: none; }
+.recorder-desktop .recorder-tool-heading > select { max-width: 115px; }
+
+/* Keep trim hints/inspector changes from changing the horizontal time scale. */
+.recorder-arrangement, .recorder-clip-inspector { scrollbar-gutter: stable; }
+
+.recorder-take-list { list-style: none; margin: 5px 0; padding: 0; max-height: 160px; overflow: auto; border: 1px solid var(--mfx-border); }
+.recorder-take-list [aria-pressed=true] { background: color-mix(in srgb, var(--mfx-selected) 20%, var(--mfx-surface)); }
+
+.recorder-bus-strip { border-color: var(--mfx-selected); }
+.recorder-insert { padding: 6px; border: 1px solid var(--mfx-border); border-radius: 4px; }
+.recorder-take-lanes .recorder-track-header { align-content: start; padding-top: 10px; }
+
+/* Selection and playback have distinct colors and separate drag surfaces. */
+.recorder-timeline-cursor, .recorder-playhead-grip::after { background: #fff; }
+.recorder-head-time { position: absolute; top: 14px; padding: 1px 4px; background: #20262e; color: #fff; font: 10px monospace; pointer-events: none; z-index: 5; white-space: nowrap; }
+.recorder-selection-row { position: sticky; top: 28px; z-index: 5; min-height: 30px; background: var(--mfx-surface); }
+.recorder-selection-label { font-size: .58rem; display: flex; gap: 5px; }
+.recorder-selection-label button { flex: 1; border: 1px solid var(--mfx-border); border-radius: 4px; background: var(--mfx-surface); color: var(--mfx-text); min-height: 38px; }
+.recorder-selection-label button:first-child { color: #62b4ff; }
+.recorder-selection-label button:last-child { color: #ffb15c; }
+.recorder-selection-label button[aria-pressed=true] { border-color: currentColor; background: color-mix(in srgb, currentColor 12%, var(--mfx-surface)); }
+.recorder-selection-band { position: relative; min-height: 30px; touch-action: none; user-select: none; cursor: crosshair; }
+.recorder-selection-fill { position: absolute; inset-block: 0; background: #62b4ff28; cursor: grab; }
+.recorder-range-shade { z-index: 3; border-left: 1px solid #62b4ff; border-right: 1px solid #ffb15c; }
+.recorder-range-workspace { flex: 0 0 auto; display: grid; gap: 4px; }
+.recorder-selection-readout, .recorder-range-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.recorder-selection-readout { font-size: .7rem; }
+.recorder-selection-readout output { font-family: monospace; color: var(--mfx-text); }
+.recorder-time-field { display: flex; gap: 4px; align-items: center; }
+.recorder-time-field:first-child { color: #62b4ff; }
+.recorder-time-field:nth-child(2) { color: #ffb15c; }
+.recorder-time-field input { width: 105px; min-width: 0; padding: 4px; border: 1px solid var(--mfx-border); background: var(--mfx-surface); color: var(--mfx-text); border-radius: 4px; font: 12px monospace; }
+.recorder-range-actions summary { cursor: pointer; font-size: .75rem; }
+.recorder-desktop .recorder-range-actions .btn { padding: 4px 7px; min-height: 26px; font-size: .65rem; }
+.recorder-touch .recorder-selection-row { top: 40px; min-height: 44px; }
+.recorder-touch .recorder-selection-band { min-height: 44px; }
+.recorder-touch .recorder-time-field input { min-height: 38px; }
+.recorder-touch .recorder-range-workspace { max-height: 155px; overflow-y: auto; }
+.recorder-touch .recorder-range-actions .btn { min-height: 40px; font-size: .7rem; }
+.recorder-history-panel { display: grid; gap: 8px; min-width: min(540px, 75vw); }
+.recorder-history-panel p { margin: 0; }
+.recorder-history-tree { list-style: none; margin: 0; padding: 0; }
+.recorder-history-tree li { display: flex; border-left: 1px solid var(--mfx-border); }
+.recorder-history-tree button { text-align: left; border: 0; border-radius: 3px; background: transparent; color: var(--mfx-text); padding: 7px; cursor: pointer; }
+.recorder-history-tree li > button:first-child { flex: 1; }
+.recorder-history-tree .current { background: color-mix(in srgb, var(--mfx-selected) 18%, transparent); }
+.recorder-history-tree .current button { opacity: 1; color: var(--mfx-selected); }
+.recorder-history-tree .alternate { border-left-style: dashed; }
+.recorder-history-tree button[aria-expanded=true] { outline: 1px solid var(--mfx-selected); }
+.recorder-history-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.recorder-touch .recorder-history-tree button { min-height: 44px; }
+
+
+.recorder-desktop .recorder-selection-row { min-height: 30px; }
+
+/* All three heads share the numbered ruler; readouts occupy separate lines. */
+.recorder-arrangement { --recorder-ruler-height: 72px; }
+.recorder-ruler, .recorder-ruler-row, .recorder-desktop .recorder-ruler-row,
+.recorder-touch .recorder-ruler, .recorder-touch .recorder-ruler-row { min-height: var(--recorder-ruler-height); }
+.recorder-selection-row, .recorder-touch .recorder-selection-row { top: var(--recorder-ruler-height); z-index: 6; }
+.recorder-head-time { top: 14px; }
+
+
+/* Keep the arrangement central; reveal details only when requested. */
+.recorder-view .recorder-playback-compact { grid-template-columns: auto auto auto 1fr; }
+.recorder-playback-compact > .btn:last-child { justify-self: end; }
+.recorder-clip-inspector .recorder-advanced-edit { margin-top: 0; }
+.recorder-clip-inspector summary { font-size: .75rem; padding: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recorder-clip-inspector summary .muted { font-weight: 400; }
+.recorder-view .recorder-edit-controls, .recorder-desktop .recorder-edit-controls { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
+.recorder-edit-controls .field { min-width: 0; }
+.recorder-edit-controls .field > span { white-space: normal; }
+.recorder-desktop .recorder-editor-toolbar .btn { min-height: 28px; padding: 4px 7px; font-size: .7rem; }
+.recorder-range-workspace > small { font-size: .65rem; }
+.recorder-shortcuts { flex: 0 0 auto; font-size: .65rem; min-width: 0; }
+.recorder-shortcuts summary { cursor: pointer; padding: 2px 0; }
+.recorder-shortcuts small { display: block; padding: 4px 0; }
+.recorder-context-menu { max-height: min(440px, calc(100dvh - 24px)); overflow-y: auto; width: 220px; }
+.recorder-context-menu .btn { text-align: left; text-transform: none; }
+.recorder-touch .recorder-context-menu .btn { min-height: 42px; }
+
+.recorder-punch-option { display: inline-flex; align-items: center; gap: 4px; font-size: .7rem; }
+.recorder-touch .recorder-punch-option { min-height: 40px; }
+
+/* The unit keeps transport and the arrangement visible; details use touch sheets. */
+.recorder-view.recorder-touch { gap: 4px; }
+.recorder-touch .recorder-workspace-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.recorder-touch .recorder-workspace-bar > strong { display: none; }
+.recorder-touch .recorder-workspace-bar .btn { width: 100%; min-width: 0; min-height: 40px; padding: 5px; font-size: .75rem; }
+.recorder-touch .recorder-status { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 5px 8px; }
+.recorder-touch .recorder-status > div { min-width: 0; }
+.recorder-touch .recorder-status .muted { display: none; }
+.recorder-touch .recorder-status strong { font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recorder-touch .recorder-tabs { gap: 4px; }
+.recorder-touch .recorder-tabs .btn { min-width: 0; min-height: 40px; padding: 5px; font-size: .8rem; }
+.recorder-touch .recorder-playback { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.recorder-touch .recorder-playback .btn { min-width: 0; min-height: 44px; padding: 5px; font-size: .85rem; }
+.recorder-touch .recorder-playback > input { grid-column: 1 / 3; min-height: 28px; }
+.recorder-touch .recorder-playback-compact > .btn:last-child { justify-self: stretch; }
+.recorder-touch .recorder-tab.recorder-editor { min-height: 210px; padding: 5px; gap: 4px; overflow: hidden; }
+.recorder-touch-edit-bar { flex: 0 0 auto; display: grid; grid-template-columns: minmax(110px, 1.5fr) 44px 44px minmax(60px, 1fr) minmax(60px, 1fr); gap: 4px; }
+.recorder-touch-edit-bar .btn { min-height: 44px; min-width: 0; padding: 4px; font-size: .7rem; }
+.recorder-touch-selection-summary { flex: 0 0 auto; display: flex; justify-content: space-between; gap: 8px; min-width: 0; font-size: .65rem; }
+.recorder-touch-selection-summary > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recorder-touch-selection-summary > output { white-space: nowrap; font-family: monospace; }
+.recorder-touch .recorder-arrangement { min-height: 164px; }
+.recorder-touch .recorder-main-actions > .muted { display: none; }
+.recorder-touch .recorder-touch-add-track { flex: 0 0 auto; min-height: 44px; }
+.recorder-touch .recorder-track { grid-template-columns: auto minmax(0, 1fr) auto; padding: 5px; gap: 6px; }
+.recorder-touch .recorder-track > .muted { display: none; }
+.recorder-touch .recorder-track > div { min-width: 0; }
+.recorder-touch .recorder-track strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recorder-touch .recorder-track .recorder-arm { min-height: 44px; min-width: 72px; padding: 4px; }
+.recorder-touch-track-actions > summary { cursor: pointer; padding: 12px 6px; font-size: .75rem; }
+.recorder-touch-track-actions > div { display: grid; gap: 4px; }
+.recorder-touch-track-actions .btn { min-height: 44px; }
+.recorder-touch-sheet { width: min(720px, calc(100vw - 20px)); max-width: calc(100vw - 20px); max-height: calc(100dvh - 16px); padding: 12px; }
+.recorder-touch-sheet-content { display: grid; gap: 10px; }
+.recorder-touch-sheet .btn, .recorder-touch-sheet select, .recorder-touch-sheet input:not([type=checkbox]) { min-height: 44px; }
+.recorder-touch-sheet .recorder-editor-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.recorder-touch-sheet .recorder-editor-toolbar > select, .recorder-touch-sheet .recorder-editor-toolbar > .field { width: 100%; max-width: none; }
+.recorder-touch-sheet .recorder-range-workspace { max-height: none; overflow: visible; }
+.recorder-touch-sheet .recorder-selection-readout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.recorder-touch-sheet .recorder-time-field { display: grid; }
+.recorder-touch-sheet .recorder-time-field input { width: 100%; box-sizing: border-box; }
+.recorder-touch-sheet .recorder-range-actions { gap: 6px; }
+.recorder-touch-sheet .recorder-range-actions .btn { flex: 1 1 120px; }
+.recorder-touch-sheet .recorder-clip-inspector, .recorder-touch-sheet .recorder-options { max-height: none; overflow: visible; }
+.recorder-touch-sheet .recorder-options-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 430px) {
+    .recorder-touch-edit-bar { grid-template-columns: minmax(0, 1fr) 44px 44px; }
+    .recorder-touch-edit-bar > .btn:nth-child(n+4) { grid-column: auto; }
+    .recorder-touch-selection-summary { flex-wrap: wrap; }
+}
+
+.recorder-touch-sheet .recorder-options summary { white-space: normal; }
+.recorder-touch-sheet .recorder-button-group .btn { flex: 1 1 auto; }
+
+/* Keep history actions visible while only the tree scrolls. */
+.recorder-history-dialog { max-height: calc(100dvh - 16px); }
+.recorder-history-panel { display: flex; flex-direction: column; height: min(60vh, calc(100dvh - 200px)); min-height: 155px; }
+.recorder-history-panel > p, .recorder-history-panel > small, .recorder-history-panel > .recorder-history-actions { flex: 0 0 auto; }
+.recorder-history-tree { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.recorder-history-tree li { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.recorder-history-tree li > button:first-child { min-width: 0; overflow-wrap: anywhere; }
+.recorder-history-row-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; padding: 8px; background: var(--mfx-surface); border: 1px solid var(--mfx-border); border-radius: 4px; }
+.recorder-history-row-actions > strong, .recorder-history-row-actions > small { flex-basis: 100%; font-size: .75rem; }
+.recorder-history-target { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recorder-history-actions { padding-top: 6px; border-top: 1px solid var(--mfx-border); background: var(--mfx-surface); }
+.recorder-touch .recorder-history-actions .btn { min-height: 44px; padding: 5px; font-size: .7rem; flex: 1; }
+
+/* Page tabs sit above the workspace and differ from transport/action buttons. */
+.recorder-view .recorder-workspace-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: end; }
+.recorder-workspace-actions, .recorder-workspace-preferences { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.recorder-workspace-preferences { justify-content: flex-end; }
+.recorder-workspace-preferences > select { width: auto; }
+.recorder-view .recorder-folder-tabs { display: flex; justify-content: center; gap: 3px; align-self: end; border-bottom: 1px solid var(--mfx-border); padding-top: 7px; }
+.recorder-folder-tab { position: relative; color: var(--mfx-text); background: var(--mfx-surface); border: 1px solid var(--mfx-border); border-bottom: 0; border-radius: 10px 10px 0 0; padding: 9px 16px 8px; font: inherit; font-weight: 700; font-size: .8rem; cursor: pointer; }
+.recorder-folder-tab.active { color: var(--mfx-selected); border-color: var(--mfx-selected); box-shadow: inset 0 3px var(--mfx-selected); padding-top: 12px; margin-top: -3px; background: color-mix(in srgb, var(--mfx-selected) 12%, var(--mfx-surface)); }
+.recorder-folder-tab:focus-visible { outline: 2px solid var(--mfx-selected); outline-offset: -3px; }
+.recorder-selection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.recorder-touch .recorder-workspace-bar { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.recorder-touch .recorder-workspace-actions { display: flex; flex-wrap: nowrap; gap: 3px; }
+.recorder-touch .recorder-workspace-actions .btn { width: auto; min-height: 40px; padding: 4px 6px; font-size: .65rem; }
+.recorder-touch .recorder-workspace-preferences { display: none; }
+.recorder-touch .recorder-folder-tab { min-height: 44px; padding: 8px 9px; font-size: .7rem; }
+.recorder-touch .recorder-folder-tab.active { padding-top: 11px; }
+.recorder-touch-sheet .recorder-selection-actions .btn { flex: 1 1 120px; }
+@media (max-width: 580px) {
+    .recorder-touch .recorder-workspace-bar { grid-template-columns: minmax(0, 1fr); }
+    .recorder-touch .recorder-workspace-actions { justify-content: center; }
+    .recorder-touch .recorder-folder-tabs { width: 100%; }
+    .recorder-touch .recorder-folder-tab { flex: 1; }
+}
+
+.recorder-automation-graph { width: 100%; height: 140px; margin-top: 8px; background: var(--mfx-surface); border: 1px solid var(--mfx-border); touch-action: none; }
+.recorder-automation-graph path { stroke: var(--mfx-cyan); stroke-width: 2; pointer-events: none; }
+.recorder-automation-graph circle { fill: var(--mfx-selected); cursor: move; }
+
+.recorder-export-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; padding-top: 8px; }
+.recorder-touch .recorder-export-grid input, .recorder-touch .recorder-export-grid select, .recorder-touch .recorder-export-grid .btn { min-height: 44px; }
+
+.recorder-processing-preview { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--mfx-border); border-radius: 5px; }
+.recorder-processing-preview audio { width: 100%; min-width: 0; }
+
+.recorder-project-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.recorder-project-controls > input { flex: 1 1 150px; min-width: 0; }
+.recorder-project-controls > select { width: auto; }
+.recorder-project-catalog { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.recorder-project-catalog li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px; border: 1px solid var(--mfx-border); border-radius: 5px; }
+.recorder-project-catalog li > div { flex: 1 1 200px; min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.recorder-touch .recorder-projects-dialog .btn, .recorder-touch .recorder-project-controls input, .recorder-touch .recorder-project-controls select { min-height: 44px; }
+
+.recorder-timing-graph { width: 100%; height: 96px; background: #17222e; touch-action: none; }
+.recorder-timing-graph circle { cursor: ew-resize; }
+.recorder-timing-markers { max-height: 220px; overflow: auto; }
+.recorder-timing-markers > div { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 6px; align-items: center; margin-block: 4px; }
+.recorder-timing-markers input { width: 100%; min-width: 0; }
+
+.recorder-automation-pass-banner { position: sticky; bottom: 0; z-index: 8; padding: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #252d39; border: 1px solid #ffb153; }
+.recorder-automation-capture { padding: 8px; border: 1px solid #65768a; border-radius: 6px; margin-block: 6px; }
+
+/* Move ghosts never intercept the pointer used for destination hit-testing. */
+.recorder-audio-clip { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.recorder-audio-clip.moving-source { opacity: .25; }
+.recorder-arrange-lane.drop-target { box-shadow: inset 0 0 0 2px var(--mfx-selected); background: color-mix(in srgb, var(--mfx-selected) 12%, var(--mfx-surface)); }
+.recorder-arrange-lane.drop-invalid { box-shadow: inset 0 0 0 2px #ff667b; }
+.recorder-audio-clip.recorder-clip-ghost { pointer-events: none; z-index: 6; opacity: .72; border: 2px dashed var(--mfx-selected); background: color-mix(in srgb, var(--mfx-selected) 25%, var(--mfx-surface)); cursor: grabbing; }
+.recorder-audio-clip.recorder-clip-ghost.invalid { border-color: #ff667b; background: color-mix(in srgb, #ff667b 20%, var(--mfx-surface)); }
+.recorder-drag-status { position: sticky; top: 0; left: 0; height: 0; z-index: 12; pointer-events: none; width: fit-content; max-width: 100%; }
+.recorder-drag-status > output { display: block; padding: 6px 10px; margin: 4px; border: 1px solid var(--mfx-selected); border-radius: 5px; background: var(--mfx-surface); color: var(--mfx-text); font-size: .8rem; box-shadow: 0 2px 8px #0008; }
+.recorder-drag-status > output.invalid { border-color: #ff667b; }
+.recorder-drag-status small { display: block; font-size: .65rem; }
+
+.recorder-touch-drag-help { font-size: .65rem; }
+
+/* Selection heads use the same arrow silhouette as the white playhead. */
+.recorder-selection-handle { position: absolute; top: calc(-1 * var(--recorder-ruler-height) - 1px); bottom: 0; width: 2px; background: currentColor; color: #62b4ff; pointer-events: none; z-index: 2; cursor: ew-resize; touch-action: none; }
+.recorder-selection-handle.edge-1 { color: #ffb15c; z-index: 3; }
+.recorder-selection-handle::after { content: ""; position: absolute; left: -10px; width: 22px; bottom: 0; height: 30px; pointer-events: auto; }
+.recorder-selection-grip { position: absolute; left: 1px; transform: translateX(-50%); width: 28px; height: 22px; pointer-events: auto; cursor: ew-resize; touch-action: none; z-index: 2; }
+.recorder-selection-grip::after { content: ""; position: absolute; left: 50%; transform: translateX(-50%); top: 0; width: 12px; height: 14px; background: currentColor; clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); pointer-events: none; }
+.recorder-selection-handle b { position: absolute; top: calc(var(--recorder-ruler-height) + 3px); right: 4px; padding: 2px 4px; background: #20262e; color: inherit; font: bold 11px monospace; pointer-events: none; }
+.recorder-selection-handle.edge-1 b, .recorder-selection-handle.at-zero b { left: 4px; right: auto; }
+.recorder-selection-time { position: absolute; right: 6px; padding: 1px 4px; background: #20262e; color: inherit; font: 10px monospace; white-space: nowrap; pointer-events: none; }
+.recorder-selection-handle.edge-1 .recorder-selection-time, .recorder-selection-handle.at-zero .recorder-selection-time { left: 6px; right: auto; }
+.recorder-selection-handle:focus-visible .recorder-selection-grip { outline: 2px solid currentColor; outline-offset: -2px; }
+.recorder-touch .recorder-selection-grip { width: 40px; }
+.recorder-touch .recorder-selection-handle::after { left: -19px; width: 40px; height: 44px; }
