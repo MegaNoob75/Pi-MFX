@@ -52,11 +52,21 @@ export class EngineClient {
     private meterListeners = new Set<(meters: JsonObject) => void>();
     private navListeners = new Set<(message: JsonObject) => boolean | void>();
     private viewListeners = new Set<(message: JsonObject) => void>();
+    private extensionListeners = new Set<(message: JsonObject) => void>();
     snapshot: EngineSnapshot = emptySnapshot();
 
     private sendSocketCommand(command: string, payload: JsonObject): void {
         if (this.socket?.readyState === WebSocket.OPEN)
             this.socket.send(JSON.stringify({ command, payload }));
+    }
+
+    subscribeExtensionEvents(listener: (message: JsonObject) => void): () => void {
+        this.extensionListeners.add(listener);
+        this.sendSocketCommand("extensions/events", { enabled: true });
+        return () => {
+            this.extensionListeners.delete(listener);
+            this.sendSocketCommand("extensions/events", { enabled: this.extensionListeners.size > 0 });
+        };
     }
 
     private requestStateResync(): void {
@@ -245,6 +255,7 @@ export class EngineClient {
             if (this.stateResyncTimer !== undefined) window.clearTimeout(this.stateResyncTimer);
             this.stateResyncTimer = undefined;
             this.patch({ connected: true, lastError: "" });
+            if (this.extensionListeners.size) this.sendSocketCommand("extensions/events", { enabled: true });
         };
         socket.onmessage = (event) => {
             if (this.socket !== socket || this.closed) return;
@@ -290,6 +301,10 @@ export class EngineClient {
 
     private ingest(message: JsonObject, fromSocket = false): void {
         const type = str(message.type);
+        if (type === "gtsDetection") {
+            for (const listener of this.extensionListeners) listener(message);
+            return; // High-rate events must not rerender the Pi-MFX application.
+        }
         if (type === "presetSwitch") {
             if (str(message.stateEpoch) === this.stateEpoch && num(message.revision) < this.fullStateRevision) return;
             const merged = this.fullStateRevision > 0 ? mergePresetSwitch(this.snapshot.state, message) : undefined;

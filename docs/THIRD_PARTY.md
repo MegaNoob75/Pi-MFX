@@ -146,3 +146,19 @@ Before tagging a release:
 This inventory was refreshed on 2026-10-14 from the build file, package
 manifest, firmware includes, and linked upstream notice pages. Release
 artifact/dependency auditing remains pending in [V1_READINESS.md](V1_READINESS.md).
+
+## Pi-GTS alphaTab (MPL-2.0)
+
+The independent extension needs a local parser for GP3 through GP8, including
+GPX. Its unmodified, pinned npm browser distribution is the narrow vendoring
+exception under rule 4 above: `extensions/pigts/third_party/alphatab/`. This lets
+installed extensions import offline without an npm toolchain, CDN or web service.
+The extension packager maps these explicit assets into its public web directory;
+no alphaTab source is pasted into original Pi-MFX code. All Pi-GTS rules, MIDI
+parser, graphics and interfaces are original. alphaTab's MPL applies to its
+separate files and permits distribution alongside MIT files when the MPL notice
+and corresponding source availability obligations are met. The package exposes
+its notices and version-pinned public source link. Preserve those files and
+links in every redistributed extension. Full notices are listed in NOTICE.md.
+This is a dependency license record, not a claim that arbitrary imported music
+is free to redistribute. No copyrighted lesson/song catalogue is bundled.

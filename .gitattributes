@@ -9,3 +9,5 @@
 *.json text
 systemd/*.conf text
 *.ps1 text eol=crlf
+# Preserve the pinned upstream parser bytes for package SHA-256 verification.
+extensions/pigts/third_party/alphatab/alphaTab.min.js -text

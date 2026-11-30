@@ -31,6 +31,9 @@ import { RecorderView } from "./views/RecorderView";
 import { DrumMachineView } from "./views/DrumMachineView";
 import { CommunityPresetsView } from "./views/CommunityPresetsView";
 import { TunerView } from "./views/TunerView";
+import { ExtensionView } from "./views/ExtensionView";
+import { ExtensionsView } from "./views/ExtensionsView";
+import { useExtensionStatus } from "./extensions";
 import { installResponsiveSizing } from "./responsive";
 import { MenuIcon, type MenuIconName } from "./theme/MenuIcon";
 import { clearPendingUpdateReturn, hasPendingUpdateReturn } from "./updateReturn";
@@ -55,12 +58,13 @@ export type View =
     | "drums"
     | "community"
     | "tuner"
+    | "pigts"
     | "about";
 
 type EditSubpage = "chain" | "mixers" | "controls" | "io";
 
 type MenuId = "performance" | "virtualControls" | "transport" | "backingTracks" | "looper" | "recorder"
-    | "drums" | "community" | "tuner" | "banks" | "edit" | "library" | "plugins" | "files" | "settings" | "about";
+    | "drums" | "community" | "tuner" | "pigts" | "banks" | "edit" | "library" | "plugins" | "files" | "settings" | "about";
 
 type MenuEntry = {
     id: MenuId;
@@ -68,7 +72,7 @@ type MenuEntry = {
     label: string;
     subtitle: string;
     icon: MenuIconName;
-    feature?: "transport" | "backing" | "recorder" | "drums" | "community";
+    feature?: "transport" | "backing" | "recorder" | "drums" | "community" | "pigts";
 };
 
 const MENU_ENTRIES: readonly MenuEntry[] = [
@@ -81,6 +85,7 @@ const MENU_ENTRIES: readonly MenuEntry[] = [
     { id: "drums", view: "drums", label: "DRUM MACHINE", subtitle: "Kits, patterns, fills and song chains", icon: "drums", feature: "drums" },
     { id: "community", view: "community", label: "COMMUNITY PRESETS", subtitle: "Browse, review, install and share presets", icon: "community", feature: "community" },
     { id: "tuner", view: "tuner", label: "TUNER", subtitle: "Full-screen tuner and global tuner settings", icon: "tuner" },
+    { id: "pigts", view: "pigts", label: "Pi-GTS", subtitle: "Guitar Training System", icon: "pigts", feature: "pigts" },
     { id: "banks", view: "banks", label: "BANKS / PRESETS", subtitle: "Organize banks and presets", icon: "banks" },
     { id: "edit", view: "edit", label: "PRESET EDITOR", subtitle: "Plugins, controls and signal chain", icon: "edit" },
     { id: "library", view: "library", label: "MODEL LIBRARY", subtitle: "Manage local NAM and IR files or browse TONE3000", icon: "library" },
@@ -129,6 +134,8 @@ const titles: Record<string, string> = {
     drums: "DRUM MACHINE",
     community: "COMMUNITY PRESETS",
     tuner: "TUNER",
+    pigts: "Pi-GTS",
+    extensions: "EXTENSIONS",
     banks: "BANKS / PRESETS",
     edit: "PRESET EDITOR",
     snapshots: "SNAPSHOTS",
@@ -155,7 +162,7 @@ const titles: Record<string, string> = {
 const viewNames = new Set<View>([
     "performance", "virtualControls", "virtualLayout", "banks", "edit", "snapshots", "snapshotEdit", "settings", "library",
     "plugins", "files", "transport", "backingTracks", "looper", "recorder", "drums", "community", "tuner", "audio", "controller", "layout", "theme", "keyboard", "ui",
-    "tone3000", "backup", "system", "hotspot", "updates", "profiles", "about"
+    "tone3000", "backup", "system", "hotspot", "updates", "profiles", "about", "pigts", "extensions"
 ]);
 
 function nestedSettingsBackPatch(view: View, settings: JsonObject): JsonObject | null {
@@ -291,6 +298,7 @@ function SwipeSurface({ direction, onSwipe, peek, children }: {
 
 export function App() {
     const engine = useEngine();
+    const extensions = useExtensionStatus(engine.client, engine.connected);
     useRigPreferences(engine);
     const returnToUpdatesAfterInstall = useRef(hasPendingUpdateReturn());
     const [view, setView] = useState<View>(() => returnToUpdatesAfterInstall.current ? "updates" : "performance");
@@ -478,6 +486,11 @@ export function App() {
         (navFocus) => engine.client.updateUiSession({ navFocus })
     ), [engine.client]);
     useEffect(() => engine.client.subscribeUiNav((message) => {
+        if (view === "pigts" && !menuOpen && !document.querySelector(".mfx-overlay, .pimfx-keyboard-panel")
+            && document.querySelector('iframe[title="Pi-GTS guitar training system"]')) {
+            window.dispatchEvent(new CustomEvent("pimfx-extension-nav", { detail: message }));
+            return true;
+        }
         const virtualAction = str(message.virtualControlAction);
         if (view === "virtualControls" && virtualAction) {
             if (virtualAction === "turn") {
@@ -497,7 +510,7 @@ export function App() {
             return true;
         }
         return handleHardwareNav(message);
-    }), [engine.client, view, editSubpage]);
+    }), [engine.client, view, editSubpage, menuOpen]);
     useEffect(() => {
         const frame = window.requestAnimationFrame(() => applyHardwareNavFocus(engine.uiSession.navFocus));
         return () => window.cancelAnimationFrame(frame);
@@ -556,7 +569,7 @@ export function App() {
     }, [engine.uiSession.scrolls, view]);
 
     const settingsPages: SettingsPage[] = [
-        "audio", "controller", "layout", "theme", "keyboard", "ui", "tone3000", "backup", "system", "hotspot", "updates", "profiles"
+        "audio", "controller", "layout", "theme", "keyboard", "ui", "tone3000", "backup", "system", "hotspot", "updates", "profiles", "extensions"
     ];
     const settingsActive = view === "settings" || settingsPages.includes(view as SettingsPage);
     const snapshotMode = bool(engine.state.snapshotMode);
@@ -751,7 +764,8 @@ export function App() {
         || (entry.feature === "backing" && backingEnabled)
         || (entry.feature === "recorder" && recorderEnabled)
         || (entry.feature === "drums" && drumsEnabled)
-        || (entry.feature === "community" && communityEnabled);
+        || (entry.feature === "community" && communityEnabled)
+        || (entry.feature === "pigts" && bool(extensions.status.installed) && bool(extensions.status.enabled));
     const entryById = (id: MenuId) => MENU_ENTRIES.find((entry) => entry.id === id)!;
     const orderedEntries = menuOrder.map(entryById).filter(featureAvailable);
 
@@ -1083,6 +1097,8 @@ export function App() {
                 {view === "drums" && drumsEnabled && <DrumMachineView engine={engine} run={run} />}
                 {view === "community" && communityEnabled && <CommunityPresetsView engine={engine} run={run} />}
                 {view === "tuner" && <TunerView engine={engine} run={run} />}
+                {view === "pigts" && <ExtensionView engine={engine} status={extensions.status} refresh={extensions.refresh} onManage={() => goTo("extensions")} />}
+                {view === "extensions" && <ExtensionsView client={engine.client} status={extensions.status} error={extensions.error} refresh={extensions.refresh} onOpen={() => goTo("pigts")} />}
                 {view === "banks" && <BanksView engine={engine} run={run} />}
                 {view === "edit" && (
                     <EditorView

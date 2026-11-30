@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Json.h"
+#include "transport/MetronomeCues.h"
 
 #include <array>
 #include <atomic>
@@ -60,6 +61,8 @@ public:
     TransportBlock beginAudioBlock(unsigned frames) noexcept;
     float metronomeSample(const TransportBlock& block, unsigned frameOffset) const noexcept;
     Json state() const;
+    bool cuesCommand(const Json& payload,std::string& error) { return cues_.command(payload,error); }
+    void clearExpiredCues() { cues_.clearExpired(); }
     void followRecorder(const TransportBlock* block, unsigned frames) noexcept;
 
     double bpm() const noexcept { return bpmMilli_.load(std::memory_order_relaxed) / 1000.0; }
@@ -68,6 +71,7 @@ public:
     bool beatPulse() const noexcept;
 
 private:
+    MetronomeCues cues_;
     static double clampBpm(double bpm) noexcept;
     int64_t countInFrames(double bpm, int beatsPerBar, unsigned sampleRate) const noexcept;
     void publishTimeline(int64_t frame) noexcept;

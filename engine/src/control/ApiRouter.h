@@ -13,6 +13,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <condition_variable>
@@ -73,6 +74,8 @@ private:
     std::unordered_map<std::string, std::string> lastMediaMessages_;
     std::mutex stateProtocolsMutex_;
     std::unordered_map<uint64_t, bool> presetSwitchClients_;
+    std::mutex extensionClientsMutex_;
+    std::unordered_set<uint64_t> extensionClients_;
     std::atomic<uint64_t> uiNavClient_{0};
     std::mutex uiSessionMutex_;
     Json uiSession_ = Json::object();

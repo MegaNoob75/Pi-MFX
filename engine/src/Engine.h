@@ -17,6 +17,7 @@
 #include "looper/StereoLooper.h"
 #include "drums/DrumMachine.h"
 #include "recorder/MultitrackRecorder.h"
+#include "extensions/ExtensionHost.h"
 
 #include <atomic>
 #include <array>
@@ -87,6 +88,7 @@ public:
     Json diagnosticsState() const;
     bool libraryPathInUse(const std::string& path) const;
     const Paths& storagePaths() const { return storage_.paths(); }
+    ExtensionHost& extensions() { return extensions_; }
     bool prepareBackup(bool includeLoop, std::string& error);
     void releaseBackupPreparation() { backupPreparing_.store(false, std::memory_order_release); }
     bool backupPreparing() const { return backupPreparing_.load(std::memory_order_acquire); }
@@ -97,6 +99,7 @@ public:
     bool applySystemSettings(const Json& json, std::string& error);
     void resetMeters();
     bool applyTransportSettings(const Json& json, std::string& error);
+    bool transportCues(const Json& json,std::string& error);
     bool transportPlay(bool restart, std::string& error);
     bool transportStop(std::string& error);
     bool transportRestart(std::string& error);
@@ -443,6 +446,7 @@ private:
     void housekeepingThread();
 
     Storage storage_;
+    ExtensionHost extensions_;
     Settings settings_;
     std::vector<Bank> banks_;
     std::string activeBankId_;

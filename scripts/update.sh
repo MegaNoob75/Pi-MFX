@@ -138,6 +138,7 @@ fi
 
 log "Installing files"
 install -Dm755 "$REPO_DIR/engine/build/pimfx" "$PREFIX/bin/pimfx"
+PREFIX="$PREFIX" bash "$REPO_DIR/extensions/install-host.sh"
 if [[ -d "$REPO_DIR/ui/dist" ]]; then
     rm -rf "$WEB_ROOT"
     install -d "$WEB_ROOT"

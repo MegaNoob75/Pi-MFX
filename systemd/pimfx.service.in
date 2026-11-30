@@ -17,6 +17,7 @@ SupplementaryGroups=audio plugdev
 
 Environment=PIMFX_DATA_ROOT=@DATA_ROOT@
 Environment=PIMFX_WEB_ROOT=@WEB_ROOT@
+Environment=PIMFX_EXTENSION_HOST=@PREFIX@/share/pimfx/extensions/host.py
 ExecStart=@PREFIX@/bin/pimfx --port @PORT@
 
 # Realtime scheduling for the audio thread, and no memory limit on locked

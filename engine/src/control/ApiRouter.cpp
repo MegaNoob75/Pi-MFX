@@ -40,7 +40,7 @@ Json envelope(bool ok, const std::string& error, const Json& payload) {
 }
 
 bool slowApiCommand(const std::string& command) {
-    return command.rfind("backup/", 0) == 0 || command == "catalog" || command == "library" || command.rfind("plugins/", 0) == 0 || command.rfind("community/", 0) == 0
+    return command.rfind("extensions/", 0) == 0 || command.rfind("backup/", 0) == 0 || command == "catalog" || command == "library" || command.rfind("plugins/", 0) == 0 || command.rfind("community/", 0) == 0
         || command.rfind("library/", 0) == 0 || command == "backing/import"
         || command == "drums/library/import" || command == "drums/library/audio" || command == "drums/sample/import"
         || command == "looper/load" || command == "looper/save" || command == "looper/export"
@@ -129,6 +129,12 @@ void ApiRouter::workLoop() {
 }
 
 void ApiRouter::stop() {
+    engine_.extensions().setEventListener({});
+    {
+        std::lock_guard<std::mutex> lock(extensionClientsMutex_);
+        extensionClients_.clear();
+        engine_.extensions().setStreamRequested(false);
+    }
     {
         std::lock_guard<std::mutex> lock(workMutex_);
         stopping_ = true;
@@ -154,6 +160,11 @@ void ApiRouter::reapToneDownloads() {
 }
 
 void ApiRouter::attach() {
+    engine_.extensions().setEventListener([this](const Json& event) {
+        const auto serialized = event.dump();
+        std::lock_guard<std::mutex> lock(extensionClientsMutex_);
+        for (uint64_t client : extensionClients_) server_.sendTo(client, serialized);
+    });
     workThread_ = std::thread(&ApiRouter::workLoop, this);
     server_.setRequestHandler([this](const HttpRequest& request, HttpResponse& response) {
         return handleRequest(request, response);
@@ -211,7 +222,7 @@ bool ApiRouter::handleRequest(const HttpRequest& request, HttpResponse& response
         "state", "catalog", "audio/devices", "midi/ports", "library", "diagnostics", "meters",
         "transport/state", "backing/state", "looper/state", "recorder/state", "drums/state",
         "library/list", "library/tree", "library/read", "looper/export", "recorder/export",
-        "drums/library/audio", "system/update/status", "plugins/status", "tone3000/status", "backup/download"
+        "drums/library/audio", "system/update/status", "plugins/status", "tone3000/status", "backup/download", "extensions/status", "extensions/asset"
     };
     if (request.method != "POST" && !(request.method == "GET" && readable.count(command))) {
         response.extraHeaders.emplace_back("Allow", readable.count(command) ? "GET, POST" : "POST");
@@ -239,6 +250,18 @@ bool ApiRouter::handleRequestNow(const HttpRequest& request, HttpResponse& respo
     }
 
     const std::string command = request.path.substr(5);
+    if (command == "extensions/asset" && request.method == "GET") {
+        std::string error;
+        const Json result = engine_.extensions().request("asset",
+            Json::object({{"path", request.queryValue("path", "web/index.html")}}), error);
+        if (!error.empty()) { response.error(404, error); return true; }
+        response.contentType = result["contentType"].asString("text/plain");
+        response.body = result["body"].asString();
+        response.extraHeaders.emplace_back("Cache-Control", "no-store");
+        response.extraHeaders.emplace_back("X-Content-Type-Options", "nosniff");
+        response.extraHeaders.emplace_back("Content-Security-Policy", "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
+        return true;
+    }
     if (command == "backup/upload/chunk" && request.method == "POST") {
         if (request.body.empty() || request.body.size() > 512u * 1024u) {
             response.error(400, "invalid recovery upload chunk"); return true;
@@ -422,6 +445,11 @@ void ApiRouter::handleSocketOpen(uint64_t clientId) {
 
 void ApiRouter::handleSocketClose(uint64_t clientId) {
     {
+        std::lock_guard<std::mutex> lock(extensionClientsMutex_);
+        extensionClients_.erase(clientId);
+        engine_.extensions().setStreamRequested(!extensionClients_.empty());
+    }
+    {
         std::lock_guard<std::mutex> lock(stateProtocolsMutex_);
         presetSwitchClients_.erase(clientId);
     }
@@ -438,6 +466,13 @@ void ApiRouter::handleSocketMessage(uint64_t clientId, const std::string& messag
 
     const std::string command = json["command"].asString();
     if (command.empty()) {
+        return;
+    }
+    if (command == "extensions/events") {
+        std::lock_guard<std::mutex> lock(extensionClientsMutex_);
+        if (json["payload"]["enabled"].asBool()) extensionClients_.insert(clientId);
+        else extensionClients_.erase(clientId);
+        engine_.extensions().setStreamRequested(!extensionClients_.empty());
         return;
     }
 
@@ -528,6 +563,15 @@ Json ApiRouter::dispatchCommand(const std::string& command, const Json& payload,
                                 bool& ok, std::string& error) {
     ok = true;
     error.clear();
+
+    if (command.rfind("extensions/", 0) == 0) {
+        const std::string action = command.substr(11);
+        static const std::set<std::string> actions = {"status", "install", "install-bundled", "enable", "disable", "start", "stop", "rollback", "uninstall", "service"};
+        if (!actions.count(action)) { ok = false; error = "unknown extension command"; return Json(); }
+        Json result = engine_.extensions().request(action, payload, error);
+        ok = error.empty();
+        return result;
+    }
 
     if (command.rfind("backup/", 0) == 0) {
         const std::string action = command.substr(7);
@@ -1028,6 +1072,10 @@ Json ApiRouter::dispatchCommand(const std::string& command, const Json& payload,
     }
 
     // --- performance -------------------------------------------------------
+    if(command=="transport/cues") {
+        ok=engine_.transportCues(payload,error);
+        return engine_.transportState();
+    }
     if (command == "transport/settings") {
         ok = engine_.applyTransportSettings(payload, error);
         return engine_.transportState();

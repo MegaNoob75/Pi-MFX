@@ -1,0 +1,29 @@
+{
+  "id": "pigts",
+  "name": "Pi-GTS",
+  "description": "Guitar Training System",
+  "version": "0.8.0",
+  "hostApi": 2,
+  "audioProtocol": 2,
+  "dataSchema": 1,
+  "service": "service.py",
+  "entry": "web/index.html",
+  "capabilities": [
+    "dry-audio-v2",
+    "detection-events-v1",
+    "calibration-v1",
+    "guided-setup-v1",
+    "guided-checks-v1",
+    "fretboard-practice-v1",
+    "arcade-v1",
+    "expected-chord-experiment-v1",
+    "host-observation-v1",
+    "local-profiles-v1",
+    "exercise-packs-v1",
+    "page-navigation-v1",
+    "harmony-training-v1",
+    "rhythm-training-v1",
+    "repertoire-v1",
+    "listening-coach-v1"
+  ]
+}

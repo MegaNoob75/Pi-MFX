@@ -1,3 +1,4 @@
+#include "audio/PitchAnalysis.h"
 #include "model/Routing.h"
 #include "Engine.h"
 #include "community/CommunityPresetPackage.h"
@@ -384,94 +385,17 @@ const char* kNoteNames[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A"
 
 TunerReading analysePitch(const std::vector<float>& samples, unsigned sampleRate, float threshold) {
     TunerReading reading;
-    if (samples.size() < 1024 || sampleRate == 0) {
-        return reading;
-    }
-
-    // YIN-style cumulative mean normalized difference. Choosing the first
-    // strong periodic minimum avoids the octave/subharmonic jumps caused by
-    // selecting the globally strongest autocorrelation lag.
-    double energy = 0.0;
-    double mean = 0.0;
-    for (float sample : samples) {
-        energy += static_cast<double>(sample) * sample;
-        mean += sample;
-    }
-    const double rms = std::sqrt(energy / samples.size());
-    reading.inputLevel = static_cast<float>(rms);
-    if (rms < threshold) {
-        return reading; // silence, or noise floor
-    }
-
-    const size_t minLag = static_cast<size_t>(sampleRate / kTunerMaxFrequency);
-    const size_t maxLag = std::min(samples.size() / 2, static_cast<size_t>(sampleRate / kTunerMinFrequency));
-    if (maxLag <= minLag) {
-        return reading;
-    }
-
-    mean /= static_cast<double>(samples.size());
-    std::vector<double> difference(maxLag + 1, 0.0);
-    for (size_t lag = 1; lag < maxLag; ++lag) {
-        double sum = 0.0;
-        for (size_t i = 0; i + lag < samples.size(); ++i) {
-            const double delta = (static_cast<double>(samples[i]) - mean)
-                               - (static_cast<double>(samples[i + lag]) - mean);
-            sum += delta * delta;
-        }
-        difference[lag] = sum;
-    }
-
-    double cumulative = 0.0;
-    size_t bestLag = 0;
-    double bestValue = 1.0;
-    for (size_t lag = 1; lag < maxLag; ++lag) {
-        cumulative += difference[lag];
-        difference[lag] = cumulative > 0.0
-            ? difference[lag] * static_cast<double>(lag) / cumulative
-            : 1.0;
-    }
-    for (size_t lag = minLag; lag < maxLag; ++lag) {
-        if (difference[lag] < bestValue) {
-            bestValue = difference[lag];
-            bestLag = lag;
-        }
-        if (difference[lag] < 0.18) {
-            while (lag + 1 < maxLag && difference[lag + 1] < difference[lag]) ++lag;
-            bestLag = lag;
-            bestValue = difference[lag];
-            break;
-        }
-    }
-
-    if (bestLag == 0 || bestValue > 0.32) {
-        return reading;
-    }
-
-    double refinedLag = static_cast<double>(bestLag);
-    if (bestLag > minLag && bestLag + 1 < maxLag) {
-        const double left = difference[bestLag - 1];
-        const double center = difference[bestLag];
-        const double right = difference[bestLag + 1];
-        const double denominator = left - 2.0 * center + right;
-        if (std::abs(denominator) > 1.0e-12) {
-            refinedLag += 0.5 * (left - right) / denominator;
-        }
-    }
-    const double frequency = static_cast<double>(sampleRate) / refinedLag;
-    if (frequency < kTunerMinFrequency || frequency > kTunerMaxFrequency) {
-        return reading;
-    }
-
-    const double midi = 69.0 + 12.0 * std::log2(frequency / 440.0);
+    if (samples.size() < 1024 || sampleRate == 0) return reading;
+    std::vector<double> scratch(samples.size() / 2 + 1);
+    const auto analysis = pitch::analyse(samples.data(), samples.size(), sampleRate, threshold,
+        kTunerMinFrequency, kTunerMaxFrequency, scratch.data());
+    reading.inputLevel = analysis.level;
+    if (!analysis.valid) return reading;
+    const double midi = 69.0 + 12.0 * std::log2(analysis.frequency / 440.0);
     const int nearest = static_cast<int>(std::lround(midi));
-
-    reading.valid = true;
-    reading.confidence = static_cast<float>(std::max(0.0, std::min(1.0, 1.0 - bestValue)));
-    reading.frequency = static_cast<float>(frequency);
-    reading.midiNote = nearest;
-    reading.cents = static_cast<float>((midi - nearest) * 100.0);
-    reading.noteName = std::string(kNoteNames[((nearest % 12) + 12) % 12])
-                     + std::to_string(nearest / 12 - 1);
+    reading.valid = true; reading.confidence = analysis.confidence; reading.frequency = analysis.frequency;
+    reading.midiNote = nearest; reading.cents = static_cast<float>((midi - nearest) * 100.0);
+    reading.noteName = std::string(kNoteNames[((nearest % 12) + 12) % 12]) + std::to_string(nearest / 12 - 1);
     return reading;
 }
 
@@ -530,6 +454,7 @@ bool latchOn(const ActionRequest& request) {
 
 Engine::Engine(Paths paths)
     : storage_(std::move(paths)),
+      extensions_(storage_.paths().dataRoot),
       tunerRing_(kTunerRingSize),
       backing_(std::make_unique<BackingTrackPlayer>(storage_.paths().backingTracksDir)),
       looper_(std::make_unique<StereoLooper>(storage_.paths().loopsDir)) {
@@ -730,6 +655,7 @@ void Engine::stop() {
     // Finish the callback's last capture before draining/finalizing writers.
     logInfo("shutdown: stopping audio and draining media workers");
     if (backend_) backend_->stop();
+    extensions_.stop();
     if (backing_) backing_->stop();
     if (looper_) looper_->stop();
     if (recorder_) recorder_->stop();
@@ -997,6 +923,11 @@ bool Engine::applySystemSettings(const Json& json, std::string& error) {
     return error.empty();
 }
 
+bool Engine::transportCues(const Json& json,std::string& error) {
+    if(!transportEnabled_.load(std::memory_order_acquire)) {error="shared transport is disabled";return false;}
+    return transport_.cuesCommand(json,error);
+}
+
 bool Engine::applyTransportSettings(const Json& json, std::string& error) {
     std::lock_guard<std::recursive_mutex> lock(stateMutex_);
     if (!transportEnabled_.load(std::memory_order_acquire)) {
@@ -1004,6 +935,7 @@ bool Engine::applyTransportSettings(const Json& json, std::string& error) {
         return false;
     }
     TransportSettings next = TransportSettings::fromJson(json);
+    if(next.metronomeEnabled)transport_.clearExpiredCues();
     const double nextBpm = json.has("bpm") ? json["bpm"].asDouble(transport_.bpm()) : transport_.bpm();
     settings_.transport = next;
     transport_.setBpm(nextBpm);
@@ -1203,6 +1135,10 @@ void Engine::processAudio(const float* const* inputs, unsigned inputChannels,
         const float* rawInput = inputs[guitar];
         recorder_->captureSource(MultitrackRecorder::Source::Raw, &rawInput, 1, frames);
     }
+
+    extensions_.capture(inputChannels > 0 ? inputs[guitar] : nullptr, frames,
+        sampleRate_.load(std::memory_order_relaxed), inputGain,
+        transportBlock.timelineFrame, transportBlock.bpm, transportBlock.playing,static_cast<unsigned>(transportBlock.beatsPerBar),transportBlock.beatUnit);
 
     const auto copyGuitar = [&](float* destination) {
         const float* source = inputs[guitar];

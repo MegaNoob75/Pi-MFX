@@ -103,6 +103,7 @@ void MusicalTransport::restart() noexcept {
 }
 
 TransportBlock MusicalTransport::beginAudioBlock(unsigned frames) noexcept {
+    cues_.beginBlock(frames,sampleRate_.load(std::memory_order_relaxed));
     TransportBlock block;
     block.bpm = bpm();
     block.beatsPerBar = static_cast<double>(beatsPerBar_.load(std::memory_order_acquire));
@@ -160,6 +161,10 @@ int64_t MusicalTransport::publishedTimeline() const noexcept {
 
 float MusicalTransport::metronomeSample(const TransportBlock& block, unsigned frameOffset) const noexcept {
     if (!block.playing || !block.metronomeEnabled) return 0.0f;
+    if(cues_.enabled()) {
+        if(!cues_.live())return 0;
+        if(!cues_.countingIn(block,frameOffset))return cues_.sample(block,frameOffset);
+    }
     const double absoluteFrame = static_cast<double>(block.timelineAt(frameOffset));
     const double beatNumber = std::floor(absoluteFrame / block.framesPerBeat);
     const double beatStart = beatNumber * block.framesPerBeat;
@@ -223,6 +228,7 @@ Json MusicalTransport::state() const {
     json.set("quantizationEnabled", quantizationEnabled());
     json.set("beatPulse", beatPulse());
     json.set("clockSource", external ? "recorder" : "internal");
+    json.set("cues",cues_.state());
     return json;
 }
 

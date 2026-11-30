@@ -29,7 +29,8 @@ export type SettingsPage =
     | "backup"
     | "hotspot"
     | "updates"
-    | "profiles";
+    | "profiles"
+    | "extensions";
 
 export function SettingsHub({ onOpen }: { onOpen: (page: SettingsPage) => void }) {
     return (
@@ -39,6 +40,7 @@ export function SettingsHub({ onOpen }: { onOpen: (page: SettingsPage) => void }
                 <div className="mfx-screen-intro-sub">Configure Pi-MFX without editing files</div>
             </div>
             <div className="mfx-hub-grid" data-mfx-nav-list="settings">
+                <HubCard title="EXTENSIONS" subtitle="Install and manage optional applications, including Pi-GTS" onClick={() => onOpen("extensions")} />
                 <HubCard title="CONTROLLER" subtitle="Switch layout, hardware inputs and actions" onClick={() => onOpen("controller")} />
                 <HubCard title="VIRTUAL CONTROLS" subtitle="Build the touchscreen control surface and its preset bindings" onClick={() => onOpen("virtualLayout")} />
                 <HubCard title="THEMES & KEYBOARD" subtitle="App and keyboard themes, keyboard behavior, colors, import and export" onClick={() => onOpen("theme")} />

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(pimfx VERSION 0.6.0 LANGUAGES CXX)
+project(pimfx VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,6 +23,8 @@ target_include_directories(pimfx PRIVATE src)
 target_sources(pimfx PRIVATE
     src/main.cpp
     src/Engine.cpp
+    src/transport/MetronomeCues.cpp
+    src/extensions/ExtensionHost.cpp
     src/BankPreload.cpp
     src/core/Log.cpp
     src/core/Json.cpp
@@ -287,6 +289,7 @@ if(BUILD_TESTING)
     add_executable(pimfx_transport_test
         tests/MusicalTransportTest.cpp
         src/transport/MusicalTransport.cpp
+        src/transport/MetronomeCues.cpp
         src/core/Json.cpp
     )
     target_include_directories(pimfx_transport_test PRIVATE src)

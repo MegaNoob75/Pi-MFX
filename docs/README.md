@@ -17,6 +17,15 @@ the Pi. Markdown is the editable source; the web edition is generated with the U
 | [Controller protocol](CONTROLLER_PROTOCOL.md) | MIDI/SysEx identity, controls, and LEDs |
 | [Screenshots](SCREENSHOTS.md) | Representative UI fixture gallery |
 | [Roadmap](ROADMAP.md) | 1.0 stabilization priority and deferred feature work |
+| [Pi-GTS roadmap](PI_GTS_ROADMAP.md) | Separate guitar-training extension, phases, reuse and latency requirements |
+| [Pi-GTS Pi acceptance](PI_GTS_PI_ACCEPTANCE.md) | Maintainer-run Phase 1 install/lifecycle/audio checks |
+| [Pi-GTS Phase 2 acceptance](PI_GTS_PHASE2_ACCEPTANCE.md) | Detector, calibration, stream and latency checks |
+| [Pi-GTS Phase 3 acceptance](PI_GTS_PHASE3_ACCEPTANCE.md) | Visual Fretboard Lab, core practice, timing and saved progress |
+| [Pi-GTS Phase 4 acceptance](PI_GTS_PHASE4_ACCEPTANCE.md) | Five arcade games, scoring, medals, records and graphics |
+| [Pi-GTS Phase 5 acceptance](PI_GTS_PHASE5_ACCEPTANCE.md) | Separate pages, harmony/technique pathways, six new games and evidence limits |
+| [Pi-GTS Phase 6 acceptance](PI_GTS_PHASE6_ACCEPTANCE.md) | Rhythm/groove, engine cues, four games, accompaniment and restoration |
+| [Pi-GTS Phase 7 acceptance](PI_GTS_PHASE7_ACCEPTANCE.md) | Offline MIDI/GP imports, repertoire methods, fingering and two games |
+| [Pi-GTS Phase 8 acceptance](PI_GTS_PHASE8_ACCEPTANCE.md) | Ear training, improvisation, four games, local coaching and backup/restore |
 | [Community Presets](COMMUNITY_PRESETS.md) | Catalog, dependencies, sharing, and publishing |
 | [Routing validation](ROUTING_VALIDATION.md) | Current routing/mixer regression checklist |
 | [Third-party](THIRD_PARTY.md) | Dependency inventory and pending packaging review |

@@ -1,11 +1,14 @@
 # Third-party license texts
 
 This folder records third-party license texts and dependency notices.
-Pi-MFX does not vendor third-party source; these files exist so the licenses
+Pi-GTS has one documented offline-parser vendoring exception under
+`extensions/pigts/third_party/alphatab/`; these files ensure its licenses
 travel with the repository and with any binary release.
 
 | File | Component |
 | --- | --- |
+| `alphaTab-MPL-2.0.txt` | Optional Pi-GTS alphaTab 1.8.4 parser, MPL-2.0 |
+| `alphaTab-integrated-NOTICES.txt` | alphaTab integrated MIT/BSD library notices and source links |
 | `LV2-ISC.txt` | LV2 plugin ABI headers |
 | `lilv-ISC.txt` | lilv, serd, sord, sratom, zix |
 | `alsa-lib-LGPL.txt` | ALSA user-space library |

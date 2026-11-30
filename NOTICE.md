@@ -78,3 +78,16 @@ Users install plugins themselves. See [`docs/PLUGIN_LICENSES.md`](docs/PLUGIN_LI
 Community manifests refer to exact LV2 URIs and an allowlisted installer ID;
 they do not contain or redistribute plugin binaries. Community NAM and cabinet
 IR slots are restricted to TooB Neural Amp Modeler and TooB Cab IR respectively.
+
+## Pi-GTS offline Guitar Pro importer
+
+The optional Pi-GTS extension distributes the unmodified alphaTab 1.8.4 browser
+package in `extensions/pigts/third_party/alphatab/`, solely as an offline parser.
+alphaTab is MPL-2.0, copyright Daniel Kuschny and Contributors. Its separate
+library files retain their license; original Pi-MFX/Pi-GTS files remain MIT.
+Corresponding source: <https://github.com/CoderLine/alphaTab/tree/v1.8.4/packages/alphatab>.
+Full [MPL license](licenses/alphaTab-MPL-2.0.txt) and
+[integrated MIT/BSD library notices](licenses/alphaTab-integrated-NOTICES.txt)
+are shipped in both the repository and installed extension. No external fonts,
+SoundFonts, commercial song files or third-party game artwork are included.
+The original First Light practice study is distributed under the repository MIT license.

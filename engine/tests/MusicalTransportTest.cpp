@@ -93,6 +93,28 @@ int main() {
     transport.followRecorder(nullptr, 0);
     assert(transport.state()["clockSource"].asString() == "internal");
 
+    // Transient cue scheduling, silent gaps, ownership and bounded lease.
+    {
+        pimfx::MetronomeCues cues;
+        std::string error;
+        auto events=pimfx::Json::array();
+        events.push(pimfx::Json::object({{"voice",0},{"quarter",0},{"frequency",1000},{"gain",.1},{"seconds",.03}}));
+        auto program=pimfx::Json::object({{"token","owner"},{"startQuarter",4},{"endQuarter",20},{"cycleQuarters",8},{"cues",events}});
+        assert(cues.command(program,error));cues.beginBlock(64,48000);
+        pimfx::TransportBlock block;block.playing=true;block.bpm=120;block.framesPerSecond=48000;block.timelineFrame=4*24000+12;
+        assert(!cues.countingIn(block,0));assert(cues.sample(block,0)>.05f);
+        block.timelineFrame=8*24000+12;assert(closeTo(cues.sample(block,0),0)); // Silent half of cycle.
+        block.timelineFrame=12*24000+12;assert(cues.sample(block,0)>.05f); // Same grid in next cycle.
+        block.timelineFrame=20*24000+12;assert(closeTo(cues.sample(block,0),0)); // Finite guide end.
+        assert(!cues.command(pimfx::Json::object({{"action","clear"},{"token","other"}}),error));
+        assert(!cues.command(pimfx::Json::object({{"action","renew"},{"token","other"}}),error));
+        for(int i=0;i<3;++i)cues.beginBlock(48000,48000);
+        assert(!cues.live());block.timelineFrame=4*24000+12;assert(closeTo(cues.sample(block,0),0));
+        assert(cues.command(pimfx::Json::object({{"action","renew"},{"token","owner"}}),error));cues.beginBlock(64,48000);assert(cues.live());
+        assert(cues.command(pimfx::Json::object({{"action","clear"},{"token","owner"}}),error));cues.beginBlock(64,48000);assert(!cues.enabled());
+        auto bad=program;bad.set("cycleQuarters",0);assert(!cues.command(bad,error));
+        events.push(events.at(0));program.set("cues",events);assert(!cues.command(program,error));
+    }
     std::cout << "MusicalTransport tests passed\n";
     return 0;
 }

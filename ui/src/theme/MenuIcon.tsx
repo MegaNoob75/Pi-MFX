@@ -1,9 +1,10 @@
 export type MenuIconName =
     | "performance" | "transport" | "backingTracks" | "looper" | "recorder"
-    | "drums" | "community" | "tuner" | "banks" | "edit" | "library" | "plugins" | "files"
+    | "drums" | "community" | "tuner" | "pigts" | "banks" | "edit" | "library" | "plugins" | "files"
     | "settings" | "about" | "reorder" | "drag" | "remove" | "overflow";
 
 const paths: Record<MenuIconName, string[]> = {
+    pigts: ["M4 18l14-14 3 3L7 21z", "M8 14l3 3m0-6 3 3m0-6 3 3", "M3 4h5M5.5 1.5v5"],
     performance: ["M4 18V8m5 10V5m6 13V10m5 8V6", "M2 8h4M7 5h4m2 5h4m1-4h4"],
     transport: ["M12 4v16M5 12h14", "M7 7l-3 5 3 5m10-10 3 5-3 5"],
     backingTracks: ["M5 5h14v14H5z", "M9 8v8l7-4z"],
