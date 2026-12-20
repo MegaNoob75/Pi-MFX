@@ -32,7 +32,7 @@ but also works from phones, tablets, and computers on the same trusted network.
 - Named layout files, groups, resizing, pixel snapping, and separate snapshot layout
 - Up to five shortcuts on each side of the header
 - Reorderable navigation drawer and shared focus for touchscreen or physical encoder
-- Full-screen tuner with reference frequency and mute/dry-passthrough behavior
+- Full-screen tuner with optional six-string polyphonic tuning, reference frequency and mute/dry-passthrough behavior
 
 ## Musical workstation
 

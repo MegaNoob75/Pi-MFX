@@ -35,6 +35,16 @@ function customPresets(settings: JsonObject, instrument: string): TuningPreset[]
     });
 }
 
+function polyTargets(settings: JsonObject): number[] {
+    if (settings.instrument !== "guitar6") return [];
+    const profile = instrumentById("guitar6");
+    const preset = presetFor(profile, str(settings.tuning), customPresets(settings, profile.id));
+    if (!preset || preset.courses.length !== 6 || preset.courses.some(course => course.length !== 1)) return [];
+    const capo = Math.max(0, Math.min(12, num(settings.capo)));
+    const hz = preset.courses.map(([note]) => num(settings.referencePitch, 440) * Math.pow(2, (noteMidi(note) + capo - 69) / 12));
+    return hz.every((f, i) => f >= 55 && f <= 800 && (!i || f / hz[i - 1] > 1.1)) ? hz : [];
+}
+
 export function TunerView({ engine, run }: {
     engine: EngineSnapshot & { client: import("../api").EngineClient };
     run: (work: () => Promise<unknown>) => Promise<void>;
@@ -100,7 +110,13 @@ export function TunerView({ engine, run }: {
     const signalLow = !shown && signalLevel < threshold;
     const clipping = signalLevel >= 0.98;
     const direction = signalLow ? "SIGNAL TOO LOW" : !shown ? "PLAY A NOTE" : inTune ? "IN TUNE" : cents < 0 ? "FLAT · TUNE UP ↑" : "SHARP · TUNE DOWN ↓";
-    const save = (patch: JsonObject) => void run(() => engine.client.request("ui/settings", { tuner: { ...settings, ...patch } }));
+    const available = polyTargets({ ...settings, instrument: profile.id });
+    const poly = available.length === 6 && arr(settings.polyTargets).length === 6;
+    const save = (patch: JsonObject) => {
+        const next: JsonObject = { ...settings, instrument: profile.id, ...patch };
+        next.polyTargets = arr(next.polyTargets).length ? polyTargets(next) : [];
+        void run(() => engine.client.request("ui/settings", { tuner: next }));
+    };
     const style = str(settings.style, "needle") as TunerStyle;
     const meterPosition = Math.max(0, Math.min(100, 50 + cents));
     const courseNumber = selectedTarget ? effectiveCourses.length - selectedTarget.courseIndex : -1;
@@ -122,16 +138,39 @@ export function TunerView({ engine, run }: {
     };
 
     return <div className={`tuner-view tuner-style-${style}${inTune ? " is-in-tune" : ""}`}>
-        <div className="tuner-tabs" role="tablist"><button className={tab === "tuner" ? "active" : ""} onClick={() => setTab("tuner")}>TUNER</button><button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>SETTINGS</button></div>
-        {tab === "tuner" ? <div className="tuner-stage">
+        <div className="tuner-tabs" role="tablist">
+            <button className={tab === "tuner" && !poly ? "active" : ""} onClick={() => { if (poly) save({ polyTargets: [] }); setTab("tuner"); }}>TUNER</button>
+            {available.length > 0 && <button className={tab === "tuner" && poly ? "active" : ""} onClick={() => { if (!poly) save({ polyTargets: available }); setTab("tuner"); }}>POLY TUNER</button>}
+            <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>SETTINGS</button>
+        </div>
+        {tab === "tuner" ? <div className={poly ? "tuner-stage poly-stage" : "tuner-stage"}>
             <div className="tuner-status-row"><span>{profile.label.toUpperCase()} · {selectedPreset?.label.toUpperCase() ?? "CHROMATIC"}</span><strong className={bool(live.outputMuted) ? "muted-output" : ""}>{bool(live.outputMuted) ? "OUTPUT MUTED" : bool(live.dryPassthrough) ? "DRY PASSTHROUGH" : "OUTPUT LIVE"}</strong></div>
+            {poly ? <>
+                <div className="tuner-target-summary">STRUM ALL SIX STRINGS{capo > 0 ? ` · CAPO ${capo}` : ""} · A4 {referencePitch} Hz</div>
+                <div className="poly-strings">{targets.map((target, index) => {
+                    const hz = num(arr(live.polyFrequencies)[index]);
+                    const delta = 1200 * Math.log2(hz / target.frequency);
+                    const heard = Math.abs(delta) <= 50.1;
+                    const tuned = heard && Math.abs(delta) <= tolerance;
+                    const note = bool(settings.showConcertPitch, true) ? target.note : target.baseNote;
+                    return <div key={index} className={heard ? tuned ? "tuned" : "adjust" : ""}>
+                        {bool(settings.showString, true) && <small>{6 - index}</small>}
+                        <strong>{bool(settings.showOctave, true) ? note : note.replace(/-?\d$/, "")}</strong>
+                        <div className="poly-track">{heard && <i style={{ bottom: `${50 + delta}%` }} />}</div>
+                        <b>{!heard ? "—" : tuned ? "✓ OK" : delta < 0 ? "↑ FLAT" : "↓ SHARP"}</b>
+                        {bool(settings.showCents, true) && <span>{heard ? `${delta > 0 ? "+" : ""}${delta.toFixed(1)}¢` : "—"}</span>}
+                        {bool(settings.showFrequency, true) && <small>{heard ? `${hz.toFixed(1)} Hz` : "—"}</small>}
+                    </div>;
+                })}</div>
+            </> : <>
             {profile.family !== "chromatic" && selectedPreset && <TuningDiagram profileLabel={profile.label} stringLabel={profile.stringLabel} courses={effectiveCourses} baseCourses={selectedPreset.courses} showConcert={bool(settings.showConcertPitch, true)} selected={selectedTarget} locked={lockedTarget} onLock={setLockedTarget} compact={style === "minimal"} stage={style === "stage"} />}
             <div className="tuner-target-summary">{summary}{capo > 0 ? ` · CAPO ${capo}` : ""}</div>
             <div className="tuner-note">{shown ? (bool(settings.showOctave, true) ? targetNote : targetNote.replace(/-?\d$/, "")) : "—"}</div>
             <div className="tuner-direction">{direction}</div>
             <div className="tuner-display" aria-label={`${cents.toFixed(1)} cents`}><div className="tuner-scale"><i style={{ left: `${meterPosition}%` }} /><b>0</b></div>{style === "strobe" && <div className="tuner-strobe" style={{ "--strobe-offset": `${cents * num(settings.strobeSpeed, 1)}px` } as CSSProperties} />}</div>
             <div className="tuner-readouts">{bool(settings.showCents, true) && <div><span>CENTS</span><strong>{shown ? `${cents >= 0 ? "+" : ""}${cents.toFixed(1)}¢` : "—"}</strong></div>}{bool(settings.showFrequency, true) && <div><span>FREQUENCY</span><strong>{shown ? `${correctedFrequency.toFixed(1)} Hz` : "—"}</strong></div>}{bool(settings.showString, true) && profile.family !== "chromatic" && <div><span>{profile.stringLabel.toUpperCase()}</span><strong>{courseNumber > 0 ? `${courseNumber} · ${targetNote}` : "AUTO"}</strong></div>}</div>
-            {bool(settings.showInputLevel, true) && <div className={`tuner-input${clipping ? " clipping" : ""}`}><span>{clipping ? "CLIP" : "INPUT"}</span><div><i style={{ width: `${Math.min(100, signalLevel * 100)}%` }} /></div><small>CONF {Math.round(confidence * 100)}%</small></div>}
+            </>}
+            {bool(settings.showInputLevel, true) && <div className={`tuner-input${clipping ? " clipping" : ""}`}><span>{clipping ? "CLIP" : "INPUT"}</span><div><i style={{ width: `${Math.min(100, signalLevel * 100)}%` }} /></div>{!poly && <small>CONF {Math.round(confidence * 100)}%</small>}</div>}
         </div> : <div className="tuner-settings page-scroll" data-mfx-sync-scroll="tuner-settings">
             <section className="panel stack tuner-appearance"><h2>APPEARANCE</h2><div className="tuner-style-grid">{STYLES.map((item) => <button key={item.id} className={style === item.id ? "active" : ""} onClick={() => save({ style: item.id })}><i className={`preview-${item.id}`}><b /></i><span>{item.label}</span></button>)}</div>{style === "strobe" && <Range label="Strobe speed" value={num(settings.strobeSpeed, 1)} min={0.5} max={2} step={0.1} onChange={(value) => save({ strobeSpeed: value })} />}</section>
             <section className="panel stack"><h2>INSTRUMENT & TUNING</h2><label className="field"><span>Instrument</span><select value={profile.id} onChange={(event) => { const next = instrumentById(event.target.value); save({ instrument: next.id, tuning: next.presets[0]?.id ?? "" }); }}><option value="chromatic">Chromatic</option><optgroup label="Guitar">{INSTRUMENTS.filter((item) => item.family === "guitar").map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup><optgroup label="Bass">{INSTRUMENTS.filter((item) => item.family === "bass").map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup></select></label>

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/AudioBackend.h"
+#include "audio/PolyTuner.h"
 #include "audio/MasterOutputSafety.h"
 #include "audio/RtPriority.h"
 #include "core/Json.h"
@@ -45,6 +46,7 @@ struct TunerReading {
     int midiNote = 0;
     float cents = 0.0f;
     std::string noteName;
+    poly::Strings polyFrequencies{};
 };
 
 /// The whole instrument.
@@ -576,6 +578,8 @@ private:
     std::atomic<bool> tunerAutoBoost_{true};
     std::atomic<bool> tunerExtendedRange_{false};
     mutable std::mutex tunerMutex_;
+    poly::Strings polyTargets_{};
+    void configurePolyTuner(const Json& tuner);
     TunerReading tunerReading_;
 
     std::thread tunerThread_;

@@ -484,6 +484,7 @@ bool Engine::start(std::string& error, bool recoverStartup) {
     tunerAutoBoost_.store(settings_.ui.tuner["detectionBoostMode"].asString("auto") != "manual", std::memory_order_relaxed);
     tunerAnalysisBoost_.store(dbToGain(std::max(0.0f, std::min(24.0f,
         settings_.ui.tuner["detectionBoostDb"].asFloat(0.0f)))), std::memory_order_relaxed);
+    configurePolyTuner(settings_.ui.tuner);
     const std::string tunerInstrument = settings_.ui.tuner["instrument"].asString("guitar6");
     tunerExtendedRange_.store(tunerInstrument == "guitar8" || tunerInstrument == "guitar9"
         || tunerInstrument == "bass5" || tunerInstrument == "bass6" || tunerInstrument == "bass7",
@@ -5794,6 +5795,7 @@ bool Engine::applyUiSettings(const Json& json, std::string& error) {
     tunerAutoBoost_.store(settings_.ui.tuner["detectionBoostMode"].asString("auto") != "manual", std::memory_order_relaxed);
     tunerAnalysisBoost_.store(dbToGain(std::max(0.0f, std::min(24.0f,
         settings_.ui.tuner["detectionBoostDb"].asFloat(0.0f)))), std::memory_order_relaxed);
+    configurePolyTuner(settings_.ui.tuner);
     const std::string tunerInstrument = settings_.ui.tuner["instrument"].asString("guitar6");
     tunerExtendedRange_.store(tunerInstrument == "guitar8" || tunerInstrument == "guitar9"
         || tunerInstrument == "bass5" || tunerInstrument == "bass6" || tunerInstrument == "bass7",
@@ -6203,6 +6205,17 @@ void Engine::setTunerViewState(bool open, bool muted) {
     tunerOutputMuted_.store(muted, std::memory_order_relaxed);
 }
 
+void Engine::configurePolyTuner(const Json& tuner) {
+    poly::Strings targets{};
+    const auto& values = tuner["polyTargets"];
+    if (tuner["instrument"].asString("guitar6") == "guitar6" && values.size() == targets.size()) {
+        for (size_t i = 0; i < targets.size(); ++i) targets[i] = values.at(i).asDouble();
+    }
+    std::lock_guard<std::mutex> lock(tunerMutex_);
+    if (targets != polyTargets_) tunerReading_ = {};
+    polyTargets_ = targets;
+}
+
 void Engine::tunerThread() {
     std::vector<float> captured(8192, 0.0f);
     std::vector<float> window(4096, 0.0f);
@@ -6218,6 +6231,36 @@ void Engine::tunerThread() {
         }
 
         const size_t write = tunerWrite_.load(std::memory_order_acquire);
+        poly::Strings targets;
+        {
+            std::lock_guard<std::mutex> lock(tunerMutex_);
+            targets = polyTargets_;
+        }
+        if (targets.front() > 0 && tunerViewOpen_.load(std::memory_order_relaxed)) {
+            stable = {};
+            pendingMidi = -1;
+            pendingCount = invalidCount = 0;
+            const unsigned rate = sampleRate_.load(std::memory_order_acquire);
+            const size_t count = std::min<size_t>(rate * 3 / 10, kTunerRingSize - 1024);
+            std::vector<float> samples(count);
+            double energy = 0;
+            for (size_t i = 0; i < count; ++i) {
+                const size_t index = (write + kTunerRingSize - count + i) % kTunerRingSize;
+                samples[i] = tunerRing_[index].load(std::memory_order_relaxed);
+                energy += double(samples[i]) * samples[i];
+            }
+            const float level = count ? static_cast<float>(std::sqrt(energy / count)) : 0;
+            const float gain = tunerAutoBoost_.load(std::memory_order_relaxed)
+                ? std::clamp(0.12f / std::max(level, 0.000001f), 1.0f, 15.8489f)
+                : tunerAnalysisBoost_.load(std::memory_order_relaxed);
+            TunerReading reading;
+            reading.inputLevel = level * gain;
+            reading.polyFrequencies = poly::analyse(samples, rate, targets,
+                tunerThreshold_.load(std::memory_order_relaxed) / gain);
+            std::lock_guard<std::mutex> lock(tunerMutex_);
+            if (targets == polyTargets_) tunerReading_ = reading;
+            continue;
+        }
         const bool extendedRange = tunerExtendedRange_.load(std::memory_order_relaxed);
         const size_t captureCount = extendedRange ? captured.size() : window.size();
         for (size_t i = 0; i < captureCount; ++i) {
@@ -7464,6 +7507,9 @@ Json Engine::meterState() const {
     tunerJson.set("confidence", reading.confidence);
     tunerJson.set("note", reading.noteName);
     tunerJson.set("cents", reading.cents);
+    Json frequencies = Json::array();
+    for (double hz : reading.polyFrequencies) frequencies.push(hz);
+    tunerJson.set("polyFrequencies", frequencies);
     json.set("tuner", tunerJson);
     return json;
 }

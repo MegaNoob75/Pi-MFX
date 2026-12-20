@@ -760,9 +760,20 @@ can be assigned in Hardware Setup.
 The Settings tab chooses chromatic/standard behavior, reference frequency, input
 filtering, and whether opening the tuner mutes output or passes dry guitar.
 
-Open **Tuner** from the drawer or a learned control. Play one string at a time
-and let the display settle. Use the displayed note and tuning indication rather
-than a chord. Review the tuner's reference pitch and output/mute options to match
+Open **Tuner** from the drawer or a learned control. The default **Tuner** tab
+listens to one string at a time. Play a note and let the display settle.
+
+For six-string guitar, choose **Poly Tuner** and strum all six open strings.
+Read the columns from string 6 to string 1. Tune flat strings up and sharp
+strings down. Green means the string is within your selected tolerance.
+A dash means no clear peak was found within 50 cents of the target. The
+selected tuning, capo and A4 reference apply to both tabs. Poly mode needs
+six ascending, well-separated pitches and is unavailable for paired courses.
+Overtones can affect the readings, particularly on the higher strings. Tap
+**Tuner** to check individual strings or bring a string back into range.
+Pi-MFX remembers your choice.
+
+Review the tuner's reference pitch and output/mute options to match
 your instrument and whether the audience should hear tuning. A switch assigned
 to Tuner is useful between songs; confirm that leaving Tuner restores the output
 behavior you expect.

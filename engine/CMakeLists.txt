@@ -237,6 +237,10 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME access_control COMMAND pimfx_access_control_test)
 
+    add_executable(pimfx_poly_tuner_test tests/PolyTunerTest.cpp)
+    target_include_directories(pimfx_poly_tuner_test PRIVATE src)
+    add_test(NAME poly_tuner COMMAND pimfx_poly_tuner_test)
+
     add_executable(pimfx_bank_preload_memory_test tests/BankPreloadMemoryTest.cpp)
     target_include_directories(pimfx_bank_preload_memory_test PRIVATE src)
     target_compile_options(pimfx_bank_preload_memory_test PRIVATE
@@ -339,6 +343,7 @@ if(BUILD_TESTING)
     )
     target_link_libraries(pimfx_stereo_looper_test PRIVATE Threads::Threads)
     add_test(NAME stereo_looper COMMAND pimfx_stereo_looper_test)
+
     add_executable(pimfx_multitrack_recorder_test
         tests/MultitrackRecorderTest.cpp
         src/recorder/MultitrackRecorder.cpp
