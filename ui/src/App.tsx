@@ -298,10 +298,10 @@ function SwipeSurface({ direction, onSwipe, peek, children }: {
 
 export function App() {
     const engine = useEngine();
-    const extensions = useExtensionStatus(engine.client, engine.connected);
     useRigPreferences(engine);
     const returnToUpdatesAfterInstall = useRef(hasPendingUpdateReturn());
     const [view, setView] = useState<View>(() => returnToUpdatesAfterInstall.current ? "updates" : "performance");
+    const extensions = useExtensionStatus(engine.client, engine.connected, view === "pigts" || view === "extensions");
     const [menuOpen, setMenuOpen] = useState(false);
     const [history, setHistory] = useState<View[]>([]);
     const [toast, setToast] = useState("");
@@ -1097,7 +1097,7 @@ export function App() {
                 {view === "drums" && drumsEnabled && <DrumMachineView engine={engine} run={run} />}
                 {view === "community" && communityEnabled && <CommunityPresetsView engine={engine} run={run} />}
                 {view === "tuner" && <TunerView engine={engine} run={run} />}
-                {view === "pigts" && <ExtensionView engine={engine} status={extensions.status} refresh={extensions.refresh} onManage={() => goTo("extensions")} />}
+                {view === "pigts" && <ExtensionView engine={engine} status={extensions.status} refresh={extensions.refresh} onManage={() => goTo("extensions")} onRecorder={() => goTo("recorder")} />}
                 {view === "extensions" && <ExtensionsView client={engine.client} status={extensions.status} error={extensions.error} refresh={extensions.refresh} onOpen={() => goTo("pigts")} />}
                 {view === "banks" && <BanksView engine={engine} run={run} />}
                 {view === "edit" && (

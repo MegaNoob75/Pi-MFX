@@ -129,7 +129,7 @@ def plan(config,options,seed=0):
     if any(sum(c["voice"]==voice for c in cues)>64 for voice in range(3)):raise ValueError("Use a shorter cue cycle or lower subdivision")
     lead=math.ceil(max(2*bar,options["bpm"]/30)/bar)*bar
     guide={"startQuarter":lead,"endQuarter":lead+options["bars"]*bar,"cycleQuarters":cycle,"cues":cues}
-    key=hashlib.sha256(json.dumps({"rules":1,"options":options,"music":music.signature(config)},sort_keys=True).encode()).hexdigest()[:20]
+    key=hashlib.sha256(json.dumps({"rules":2,"options":options,"music":music.signature(config)},sort_keys=True).encode()).hexdigest()[:20]
     return {"id":key,"title":FAMILIES[family][0],"instructions":FAMILIES[family][1],"settings":config,"rhythm":options,"steps":steps,"guide":guide,
             "rootName":music.NAMES[config["root"]],"scaleName":"Rhythm","positionVerification":"attack/pitch-only","seed":seed}
 
@@ -183,7 +183,7 @@ class Session(practice.Session):
         if target["kind"]!="listen" and 0<=sound_quarter<self.end_quarter:
             if signal:self.active_frames+=count
             if reading.get("clipped"):slot["uncertain"]=True;slot["clipped"]=True
-            if self.options["verification"]=="pitch" and target["kind"]=="hit" and target["marker"]!="X" and signal and not reading.get("valid"):slot["uncertain"]=True
+            if self.options["verification"]=="pitch" and target["kind"]=="hit" and target["marker"]!="X" and signal and not reading.get("valid") and not (slot["attack"] and slot["attack"]["pitch"]):slot["uncertain"]=True
             if signal:
                 slot["sound"]+=count;slot["lastSound"]=self.frame
             elif slot["lastSound"] is not None and self.frame-slot["lastSound"]>=rate*.03:slot["release"]=slot["lastSound"]
@@ -217,6 +217,7 @@ class Session(practice.Session):
                 if self.confirms_pitch(reading,self.plan["steps"][i]):
                     attack["pitch"]=True
                     if not data["clipped"]:data["uncertain"]=False
+                elif not attack["pitch"] and self.frame-attack["raw"]>=rate*(reading.get("windowMs",40)/1000+.02):attack["wrongPitch"]=True
         grace=abs(self.original_detector.get("timingOffsetMs",0))/1000+.07
         while self.index<len(self.positions):
             step=self.plan["steps"][self.index]
@@ -228,6 +229,8 @@ class Session(practice.Session):
         target=self.plan["steps"][index];data=self.slots[index];kind=target["kind"]
         if kind=="listen":return
         attack=data["attack"];passed=False
+        if not data["clipped"] and attack and self.options["verification"]=="pitch" and not attack["pitch"] and attack.get("wrongPitch"):
+            self.wrong+=1;self.streak=0;self._feedback("The attack was on time, but the pitch needs another try","retry");return
         if data["uncertain"] or (attack and self.options["verification"]=="pitch" and target["marker"]!="X" and not attack["pitch"]):
             self.ungraded+=1;self._feedback("Unclear input — neutral cell","neutral");return
         if kind=="rest":

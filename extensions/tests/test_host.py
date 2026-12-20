@@ -104,6 +104,20 @@ class ExtensionLifecycleTests(unittest.TestCase):
         self.assertTrue(self.host.status()["running"])
         self.assertEqual(before["activeProfile"], self.host.worker_request("state")["activeProfile"])
 
+    def test_view_sleep_stops_worker_and_preserves_player_data(self):
+        self.install()
+        created=self.host.worker_request("profile/create",{"name":"Sleep test"})
+        player=created["activeProfile"]
+        self.assertFalse(self.host.dispatch("view",{"active":False})["running"])
+        self.assertTrue(self.host.status()["enabled"])
+        self.assertTrue(self.host.dispatch("view",{"active":True})["running"])
+        self.assertEqual(self.host.worker_request("state")["activeProfile"],player)
+
+    def test_view_cannot_enable_a_disabled_extension(self):
+        self.install();self.host.dispatch("disable",{})
+        result=self.host.dispatch("view",{"active":True})
+        self.assertFalse(result["running"]);self.assertFalse(result["enabled"])
+
     def test_worker_crash_is_detected_and_restartable(self):
         self.install()
         self.host.worker.kill()

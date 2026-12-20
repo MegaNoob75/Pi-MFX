@@ -1,10 +1,15 @@
 """Native detector boundary and portable validation; no audio-device ownership."""
 import ctypes as ct
+import importlib.util
 import math
 import os
 from pathlib import Path
 import statistics
 import time
+
+_spec = importlib.util.spec_from_file_location("pigts_chord_identification", Path(__file__).with_name("chords.py"))
+_chords = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_chords)
 
 DEFAULTS = {"reference": 440.0, "minimum": 55.0, "maximum": 1400.0, "gate": 0.0025,
             "confidence": 0.75, "onsetRatio": 2.6, "mode": "pitch", "timingOffsetMs": 0.0,
@@ -39,19 +44,26 @@ def configuration(patch, previous=None):
 
 
 class NativeConfig(ct.Structure):
-    _fields_ = [(key, ct.c_double) for key in ("reference", "minimum", "maximum", "gate", "confidence", "onsetRatio")] + [("pitchEnabled", ct.c_int32), ("chordEnabled", ct.c_int32)]
+    _fields_ = [(key, ct.c_double) for key in ("reference", "minimum", "maximum", "gate", "confidence", "onsetRatio")] + [("pitchEnabled", ct.c_int32), ("chordEnabled", ct.c_int32), ("timbreEnabled",ct.c_int32)]
 
 
 class Reading(ct.Structure):
     _fields_ = [("frame", ct.c_uint64), ("onsetFrame", ct.c_uint64), ("onsetSerial", ct.c_uint32), ("noteSerial", ct.c_uint32)]
     _fields_ += [(key, ct.c_int32) for key in ("valid", "midi", "noteActive", "clipped")]
     _fields_ += [(key, ct.c_double) for key in ("frequency", "midiFloat", "cents", "confidence", "rms", "peak", "windowMs", "analysisMs")]
-    _fields_ += [("chroma", ct.c_double * 12)]
+    _fields_ += [("chroma", ct.c_double * 12), ("chordFrame", ct.c_uint64),
+                 ("chordWindowMs", ct.c_double), ("noteEnergy", ct.c_double * 84)]
+    _fields_ += [("timbreFrame",ct.c_uint64),("harmonics",ct.c_double*8)]
 
 
 class Detector:
     def __init__(self, library=None, required=True):
         self.config = configuration({})
+        self.chord_tracker = _chords.Tracker()
+        self.chord_threshold = .12
+        self.timbre_enabled = False
+        self.timbre_frame=0
+        self.timbre_midi=None
         self.reading = Reading()
         self.error = ""
         self.library, self.context = None, None
@@ -63,8 +75,8 @@ class Detector:
         try:
             self.library = ct.CDLL(str(library or os.environ.get("PIGTS_NATIVE_LIBRARY") or Path(__file__).parent / "native" / "libpigts_detector.so"))
             self.library.gts_abi.restype = ct.c_int
-            if self.library.gts_abi() != 1:
-                raise ValueError("unsupported native detector ABI")
+            if self.library.gts_abi() != 4:
+                raise ValueError("Pi-GTS detector needs ABI 4; update the extension and its native detector together")
             self.library.gts_create.restype = ct.c_void_p
             self.library.gts_destroy.argtypes = [ct.c_void_p]
             self.library.gts_reset.argtypes = [ct.c_void_p]
@@ -88,20 +100,28 @@ class Detector:
             self.context = None
 
     def reset(self):
+        self.chord_tracker.reset()
         if self.context:
             self.library.gts_reset(self.context)
         self.was_active = False
         self.latest = {"valid": False, "noteActive": False, "events": []}
 
     def configure(self, patch):
+        self.chord_tracker.reset()
         self.config = configuration(patch, self.config)
         if self.context:
             values = [self.config[key] for key in ("reference", "minimum", "maximum", "gate", "confidence", "onsetRatio")]
-            config = NativeConfig(*values, int(self.config["mode"] in ("pitch", "training")), int(self.config["mode"] in ("chord", "training")))
+            config = NativeConfig(*values, int(self.config["mode"] in ("pitch", "chord", "training")), int(self.config["mode"] in ("chord", "training")),int(self.timbre_enabled))
             self.library.gts_configure(self.context, ct.byref(config))
         self.was_active = False
         self.latest = {"valid": False, "noteActive": False, "events": []}
         return self.config
+
+    def set_timbre(self,enabled):
+        enabled=bool(enabled)
+        if enabled!=self.timbre_enabled:
+            self.timbre_enabled=enabled
+            self.configure({})
 
     def process(self, samples, rate, frame, timeline, bpm, playing, callback_ns=0):
         if not self.context:
@@ -139,6 +159,15 @@ class Detector:
         present = sum(chroma[note] >= 0.055 for note in expected)
         chord = {"experimental": True, "coverage": coverage, "present": present, "required": len(expected),
                  "match": bool(expected and reading.rms >= self.config["gate"] and present == len(expected) and coverage >= 0.60), "chroma": chroma}
+        identity = self.chord_tracker.update(list(reading.noteEnergy), reading.chordFrame, reading.frame,
+            rate, reading.chordWindowMs, self.config["reference"],
+            self.config["mode"] in ("chord", "training") and reading.rms >= self.config["gate"], bool(reading.clipped),
+            reading.onsetFrame if reading.onsetSerial else None, self.chord_threshold)
+        chord["identification"] = identity
+        chord["windowMs"] = reading.chordWindowMs
+        chord["frame"] = int(reading.chordFrame)
+        chord["verification"] = _chords.verify(identity, self.config["expectedChord"])
+        chord["match"] = chord["verification"]["match"]
         self.analysis_times.append(reading.analysisMs)
         self.analysis_times = self.analysis_times[-256:]
         if callback_ns:
@@ -147,6 +176,9 @@ class Detector:
                 self.pipeline_times.append(age)
                 self.pipeline_times = self.pipeline_times[-256:]
         midi = int(round(reading.midiFloat)) if reading.valid else 0
+        if reading.timbreFrame!=self.timbre_frame:
+            self.timbre_frame=reading.timbreFrame
+            self.timbre_midi=midi if reading.valid and reading.timbreFrame else None
         self.latest = {"valid": bool(reading.valid), "noteActive": active, "midi": midi,
                        "note": ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")[midi % 12] + str(midi // 12 - 1) if reading.valid else "—",
                        "frequency": reading.frequency, "midiFloat": reading.midiFloat, "cents": reading.cents,
@@ -154,6 +186,7 @@ class Detector:
                        "clipped": bool(reading.clipped), "frame": int(reading.frame), "sampleRate": rate, "bpm": bpm,
                        "windowMs": reading.windowMs, "analysisMs": reading.analysisMs,
                        "positions": positions, "positionInferred": True, "chord": chord,
+                       "timbre":{"frame":int(reading.timbreFrame),"midi":self.timbre_midi,"harmonics":list(reading.harmonics)},
                        "onsetCount": int(reading.onsetSerial), "events": events}
         return self.latest
 
@@ -164,4 +197,5 @@ class Detector:
         return {"nativeAvailable": bool(self.context), "error": self.error,
                 "analysisMs": summary(self.analysis_times), "callbackToAnalysisMs": summary(self.pipeline_times),
                 "windowMs": self.latest.get("windowMs", 0), "monitoringBuffersAdded": 0,
+                "timbreEnabled":self.timbre_enabled,"chordWindowMs":self.latest.get("chord",{}).get("windowMs",0),
                 "latencyNote": "Callback timestamp estimate to analysis; excludes browser display and physical I/O calibration."}

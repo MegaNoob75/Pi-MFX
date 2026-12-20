@@ -21,7 +21,11 @@ class TheoryTests(unittest.TestCase):
     def test_all_families_generate_playable_targets(self):
         for family in music.FAMILIES:
             with self.subTest(family=family):
-                plan = music.plan(music.settings({"family": family}))
+                config = music.settings({"family": family})
+                if family == "threeNps":
+                    shape=music.scale_positions(config)[0]
+                    config=music.settings({"scalePosition":shape["id"],"fromFret":shape["fromFret"],"toFret":shape["toFret"]},config)
+                plan = music.plan(config)
                 self.assertTrue(plan["steps"])
                 board = music.positions(plan["settings"])
                 for step in plan["steps"]:
@@ -66,6 +70,20 @@ class TheoryTests(unittest.TestCase):
 
 
 class ScoringTests(unittest.TestCase):
+    def test_held_display_label_cannot_score_a_note(self):
+        session=self.session();midi=session.target()["midi"]
+        for frame in range(0,12000,480):
+            reading={"valid":False,"noteActive":False,"rms":0,"events":[{"kind":"attack","id":1,"frame":0}] if frame==0 else [],
+                     "display":{"note":{"midi":midi,"midiFloat":midi},"held":True}}
+            session.feed(reading,frame,480,48000,frame,session.bpm,True,.0025)
+        self.assertEqual(session.correct,0)
+    def test_visual_quarter_uses_audio_frames_and_keeps_count_in_negative(self):
+        session=practice.Session(music.plan(music.settings({"mode":"timed"})),"p",False,{})
+        session.round_origin=96000;session.rate=48000;session.bpm=120;session.frame=48000
+        self.assertEqual(session.state()["visualQuarter"],-2)
+        session.frame=120000
+        self.assertEqual(session.state()["visualQuarter"],1)
+
     def session(self, **patch):
         config = music.settings({"family": "scale", "rounds": 1, "duration": 0, "click": False, **patch})
         return practice.Session(music.plan(config), "player", False, {"reference": 440})
@@ -98,6 +116,13 @@ class ScoringTests(unittest.TestCase):
             self.feed(session, frame, midi)
         self.assertEqual(session.wrong, 1)
         self.assertEqual(session.index, 0)
+
+    def test_octave_mistake_has_actionable_feedback(self):
+        session=self.session();midi=session.target()["midi"]+12
+        self.play(session,0,midi)
+        for frame in range(3360,12000,480):self.feed(session,frame,midi)
+        self.assertEqual(session.wrong,1)
+        self.assertIn("octave",session.feedback);self.assertIn("too high",session.feedback)
 
     def test_silent_timed_target_is_missed(self):
         session = self.session(mode="timed")

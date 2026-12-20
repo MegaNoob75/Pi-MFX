@@ -118,6 +118,22 @@ def validate_package(package):
         raise ValueError("extension package is missing rhythm components")
     if "repertoire-v1" in manifest.get("capabilities",[]) and not {"score_import.py","repertoire.py","web/repertoire.js","web/repertoire.css","web/import-worker.js","web/alphaTab.min.js","web/alphaTab.LICENSE.txt","web/alphaTab.NOTICE.txt","web/Pi-GTS.LICENSE.txt"}.issubset(names):
         raise ValueError("extension package is missing repertoire or parser/license components")
+    if "guitar-preview-voices-v1" in manifest.get("capabilities",[]) and "web/guitar-voice.js" not in names:
+        raise ValueError("guitar preview package is incomplete")
+    if "interactive-studies-v1" in manifest.get("capabilities",[]) and not {"studies.py","web/studies.js","web/training-layout.js"}.issubset(names):
+        raise ValueError("interactive lesson package is incomplete")
+    if "live-playing-v1" in manifest.get("capabilities",[]) and "web/live-reading.js" not in names:
+        raise ValueError("Incomplete live playing display package")
+    if "string-lanes-v1" in manifest.get("capabilities",[]) and "web/highway.js" not in names:
+        raise ValueError("Incomplete string lanes package")
+    if "guitar-setups-v1" in manifest.get("capabilities",[]) and not {"guitars.py","web/guitars.js"}.issubset(names):
+        raise ValueError("Incomplete guitar setup package")
+    if "instrument-calibration-v1" in manifest.get("capabilities",[]) and not {"instrument.py","web/instrument.js"}.issubset(names):
+        raise ValueError("Incomplete guitar calibration package")
+    if "chord-identity-v1" in manifest.get("capabilities",[]) and not {"chords.py","detector.py"}.issubset(names):
+        raise ValueError("chord identification package is incomplete; update the whole extension")
+    if "learning-tools-v1" in manifest.get("capabilities",[]) and not {"learning.py","web/learning.js"}.issubset(names):
+        raise ValueError("learning tools package is incomplete")
     if "listening-coach-v1" in manifest.get("capabilities",[]) and not {"listening.py","coach.py","backup.py","web/listening.js","web/listening.css","web/coaching.js"}.issubset(names):
         raise ValueError("extension package is missing listening/coach/backup components")
     return manifest
@@ -221,7 +237,7 @@ class Host:
             if worker.poll() is None:
                 worker.terminate()
                 try:
-                    worker.wait(timeout=0.6)
+                    worker.wait(timeout=3.0)
                 except subprocess.TimeoutExpired:
                     worker.kill()
                     worker.wait(timeout=0.3)
@@ -239,7 +255,7 @@ class Host:
         line = json.dumps({"command": command, "payload": payload or {}}, allow_nan=False).encode() + b"\n"
         if len(line) > 1024 * 1024:
             raise ValueError("service request is too large")
-        deadline, offset = time.monotonic() + (15.0 if command.startswith("backup/") else 20.0 if command.startswith("repertoire/") else 2.0), 0
+        deadline, offset = time.monotonic() + (8.0 if command=="hello" else 15.0 if command.startswith("backup/") else 20.0 if command.startswith("repertoire/") else 2.0), 0
         with selectors.DefaultSelector() as poll:
             poll.register(self.worker.stdin, selectors.EVENT_WRITE)
             while time.monotonic() < deadline:
@@ -267,7 +283,7 @@ class Host:
                             raise ValueError(reply.get("error", "service request failed"))
                         return reply["result"]
         self.stop_worker()
-        self.error = "Pi-GTS did not respond within two seconds and was stopped"
+        self.error = "Pi-GTS did not respond within the command deadline and was stopped"
         raise ValueError(self.error)
 
     def start_worker(self, path=None):
@@ -378,6 +394,11 @@ class Host:
     def dispatch(self, action, payload):
         if action == "status":
             return self.status()
+        if action == "view":
+            if payload.get("active") and self.state["enabled"] and self.state["active"]:
+                self.start_worker()
+            else:self.stop_worker()
+            return self.status()
         if action == "install-bundled":
             bundled = Path(__file__).with_name("pigts.pimfx-extension")
             package = json.loads(bundled.read_text(encoding="utf-8")) if bundled.exists() else source_package(Path(__file__).with_name("pigts"))
@@ -443,9 +464,9 @@ class Host:
             return {"body": path.read_text(encoding="utf-8"), "contentType": MIME[path.suffix]}
         if action == "service":
             command = payload.get("command")
-            if command not in ("state", "profile/create", "profile/select", "profile/update", "simulate", "pack/install",
+            if command not in ("state", "studies/catalog", "studies/settings", "studies/preview", "studies/start", "studies/answer", "studies/listen", "studies/progress", "learning/catalog", "learning/guidance", "learning/checkpoint", "learning/guided", "learning/favorite", "learning/remove", "learning/reviewed", "learning/apply", "learning/drill", "appearance/settings", "profile/create", "profile/select", "profile/update", "simulate", "pack/install",
                                "detection/config", "calibration/start", "calibration/cancel", "check/start", "check/stop",
-                               "setup/start", "setup/action", "setup/cancel", "setup/finish", "setup/dismiss",
+                               "guitar/create", "guitar/select", "guitar/rename", "instrument/enable", "instrument/start", "instrument/capture", "instrument/pause", "instrument/save", "instrument/cancel", "setup/start", "setup/action", "setup/cancel", "setup/finish", "setup/dismiss",
                                "lab/catalog", "lab/settings", "lab/preview", "practice/start", "practice/stop", "practice/hint", "practice/progress",
                                "arcade/catalog", "arcade/settings", "arcade/preview", "arcade/start", "arcade/hint", "arcade/progress",
                                "harmony/catalog", "harmony/settings", "harmony/preview", "harmony/start", "harmony/progress", "harmony/review",
@@ -465,11 +486,6 @@ def run(root):
     signal.signal(signal.SIGTERM, terminate)
     signal.signal(signal.SIGINT, terminate)
     try:
-        if host.state["active"] and host.state["enabled"]:
-            try:
-                host.start_worker()
-            except Exception as exception:
-                host.error = str(exception)
         while True:
             raw = sys.stdin.buffer.readline(LIMIT + 1)
             if not raw:

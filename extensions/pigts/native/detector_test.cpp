@@ -14,7 +14,7 @@ struct Fixture {
     uint64_t frame = 0;
     unsigned rate = 48000;
     double phase = 0;
-    Fixture() { require(detector != nullptr, "allocation"); }
+    Fixture() { require(detector != nullptr, "allocation"); GtsConfig config{440,55,1400,.0025,.75,2.6,1,0,1}; gts_configure(detector,&config); }
     ~Fixture() { gts_destroy(detector); }
     void tone(double frequency, double seconds, double amplitude = .25, bool repeated = false) {
         const unsigned total = static_cast<unsigned>(seconds * rate);
@@ -34,10 +34,23 @@ struct Fixture {
 }
 int main() {
     try {
-        require(gts_abi() == 1, "ABI version");
+        require(gts_abi() == 4, "ABI version");
+        {
+            Fixture fixture;GtsConfig config{440,55,1400,.0025,.75,2.6,1,0,0};
+            gts_configure(fixture.detector,&config);fixture.tone(110,.3);
+            require(fixture.reading.valid,"plain pitch path failed");
+            require(fixture.reading.timbreFrame==0,"plain pitch must not run timbre analysis");
+        }
         for (double frequency : {65.406, 82.407, 110.0, 196.0, 329.628, 659.255, 1318.51}) {
             Fixture fixture; fixture.tone(frequency, .3);
             require(fixture.reading.valid, "pitch not detected");
+            require(fixture.reading.timbreFrame > 0, "timbre frame missing");
+            double harmonicTotal=0;
+            for (double value:fixture.reading.harmonics) {
+                require(std::isfinite(value) && value>=0, "invalid timbre feature");
+                harmonicTotal+=value;
+            }
+            require(std::abs(harmonicTotal-1)<1e-6, "timbre features must be gain-normalized");
             require(std::abs(1200 * std::log2(fixture.reading.frequency / frequency)) < 20, "pitch intonation");
             fixture.tone(frequency, .15, 0);
             require(!fixture.reading.valid && !fixture.reading.noteActive, "silence must release note");

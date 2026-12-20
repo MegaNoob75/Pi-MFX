@@ -18,6 +18,8 @@ the Pi. Markdown is the editable source; the web edition is generated with the U
 | [Screenshots](SCREENSHOTS.md) | Representative UI fixture gallery |
 | [Roadmap](ROADMAP.md) | 1.0 stabilization priority and deferred feature work |
 | [Pi-GTS roadmap](PI_GTS_ROADMAP.md) | Separate guitar-training extension, phases, reuse and latency requirements |
+| [Pi-GTS UI and source review](PI_GTS_UI_REVIEW.md) | Start page, bug fixes, source checks and pending Pi validation |
+| [Pi-GTS interactive curriculum](PI_GTS_INTERACTIVE_CURRICULUM.md) | 34 original interactive modules, practice/game evidence and playing-screen layout |
 | [Pi-GTS Pi acceptance](PI_GTS_PI_ACCEPTANCE.md) | Maintainer-run Phase 1 install/lifecycle/audio checks |
 | [Pi-GTS Phase 2 acceptance](PI_GTS_PHASE2_ACCEPTANCE.md) | Detector, calibration, stream and latency checks |
 | [Pi-GTS Phase 3 acceptance](PI_GTS_PHASE3_ACCEPTANCE.md) | Visual Fretboard Lab, core practice, timing and saved progress |

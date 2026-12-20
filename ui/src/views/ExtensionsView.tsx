@@ -30,7 +30,7 @@ export function ExtensionsView({ client, status, error, refresh, onOpen }: {
         <section className="panel stack">
             <h2>Pi-GTS · GUITAR TRAINING SYSTEM</h2>
             <p>{installed ? `Version ${str(obj(status.manifest).version)} · ${!enabled ? "Disabled" : running ? "Running" : "Stopped"}` : "Not installed"}</p>
-            <p className="muted">Optional guided setup helps you connect your guitar and choose detection settings. Includes live note detection, pitch feedback, and individual input checks. Uses Pi-MFX audio without adding monitoring buffers.</p>
+            <p className="muted">Start with dedicated pages for practice, harmony, rhythm, imported songs, ear training, improvisation, Arcade, coaching and progress. Optional guided setup helps you connect your guitar. Player data can be backed up locally.</p>
             <div className="row" data-mfx-nav-list="extension-actions">
                 <button className="btn btn-active" disabled={busy} onClick={() => void command("install-bundled")}>{installed ? "INSTALL BUNDLED VERSION" : "INSTALL Pi-GTS"}</button>
                 <button className="btn" disabled={busy} onClick={() => fileInput.current?.click()}>INSTALL / UPDATE FROM FILE</button>

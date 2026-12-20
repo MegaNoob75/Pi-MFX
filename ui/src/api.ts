@@ -52,6 +52,11 @@ export class EngineClient {
     private meterListeners = new Set<(meters: JsonObject) => void>();
     private navListeners = new Set<(message: JsonObject) => boolean | void>();
     private viewListeners = new Set<(message: JsonObject) => void>();
+    private extensionVisible = !document.hidden;
+    setExtensionActive(active: boolean): void {
+        this.extensionVisible = active;
+        this.sendSocketCommand("extensions/events", { enabled: active && this.extensionListeners.size > 0 });
+    }
     private extensionListeners = new Set<(message: JsonObject) => void>();
     snapshot: EngineSnapshot = emptySnapshot();
 
@@ -62,10 +67,10 @@ export class EngineClient {
 
     subscribeExtensionEvents(listener: (message: JsonObject) => void): () => void {
         this.extensionListeners.add(listener);
-        this.sendSocketCommand("extensions/events", { enabled: true });
+        this.sendSocketCommand("extensions/events", { enabled: this.extensionVisible });
         return () => {
             this.extensionListeners.delete(listener);
-            this.sendSocketCommand("extensions/events", { enabled: this.extensionListeners.size > 0 });
+            this.sendSocketCommand("extensions/events", { enabled: this.extensionVisible && this.extensionListeners.size > 0 });
         };
     }
 
@@ -255,7 +260,7 @@ export class EngineClient {
             if (this.stateResyncTimer !== undefined) window.clearTimeout(this.stateResyncTimer);
             this.stateResyncTimer = undefined;
             this.patch({ connected: true, lastError: "" });
-            if (this.extensionListeners.size) this.sendSocketCommand("extensions/events", { enabled: true });
+            if (this.extensionListeners.size) this.sendSocketCommand("extensions/events", { enabled: this.extensionVisible });
         };
         socket.onmessage = (event) => {
             if (this.socket !== socket || this.closed) return;

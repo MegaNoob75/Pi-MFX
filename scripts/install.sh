@@ -126,6 +126,8 @@ PREFIX="$PREFIX" bash "$REPO_DIR/extensions/install-host.sh"
 rm -rf "$WEB_ROOT"
 install -d "$WEB_ROOT"
 cp -r "$REPO_DIR/ui/dist/." "$WEB_ROOT/"
+# Remove tools left by the retired network-listening experiment.
+rm -rf "${PREFIX:?}/share/pimfx/network-audio"
 
 install -d -o "$PIMFX_USER" -g "$PIMFX_USER" \
     "$DATA_ROOT" "$DATA_ROOT/banks" "$DATA_ROOT/models" "$DATA_ROOT/irs" \

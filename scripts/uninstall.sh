@@ -108,6 +108,9 @@ rm -f "$PREFIX/libexec/pimfx/hotspot.py"
 rm -f "$PREFIX/libexec/pimfx/mdns.py"
 rm -f "$PREFIX/share/pimfx/extensions/host.py" "$PREFIX/share/pimfx/extensions/pigts.pimfx-extension"
 rmdir "$PREFIX/share/pimfx/extensions" >/dev/null 2>&1 || true
+# Remove legacy tools from the retired network-listening experiment.
+rm -rf "${PREFIX:?}/share/pimfx/network-audio"
+
 rmdir "$PREFIX/libexec/pimfx" >/dev/null 2>&1 || true
 rm -rf /usr/share/pimfx
 rm -rf /var/lib/pimfx-boot

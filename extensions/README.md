@@ -21,6 +21,23 @@ Each area has its own page: Lab, Practice, Harmony & Technique, Arcade, Progress
 and Settings & Setup. Rhythm & Groove, Repertoire/Imports, Ear Training,
 Improvisation, Practice Coach and Backup & Data each have their own pages.
 Progress has separate musical categories, Arcade records and subjective Review.
+Start is the default landing page, with illustrated cards for every area.
+Interactive Lessons adds 34 original modules with identify-and-play tasks,
+original notation/TAB cards, held-note/release exercises and engine-clocked
+performance charts. Practice and lesson-game records are separate. Exercise
+options collapse and playing graphics occupy the foreground; Auto fretboard
+view focuses during play. See [the curriculum and acceptance notes](../docs/PI_GTS_INTERACTIVE_CURRICULUM.md).
+Learning Paths offers original first-steps, pentatonic, chord and timing lessons,
+reviewed-step checklists, per-player favourites, last-exercise reopening and
+history-based trouble-note drills. Progress → Review includes local A/B audio
+comparison and an explicit handoff to the existing Pi-MFX Recorder. No recording
+starts automatically. Settings & Setup holds the independent Pi-GTS theme and
+accessibility preferences, including adjustable position-overlay intensity.
+Each subpage offers a Start button and page selector. Returning to Start keeps
+the shared session banner available; Arcade retains its existing exit rules.
+See [the UI and source review](../docs/PI_GTS_UI_REVIEW.md) for fixes and the
+remaining maintainer-run Pi checks. Apply both the Pi-MFX host update and an
+explicit Pi-GTS package update to receive all of these fixes.
 Harmony & Technique adds 29 studies across harmony, picking, fingerstyle and
 articulation, with voicing diagrams, default individual-pitch verification,
 optional estimated chord evidence and separately saved self-assessments.
@@ -44,6 +61,39 @@ All new study content and graphics are original, MIT-licensed Pi-GTS work.
 Pi runtime acceptance,
 including accuracy and latency, is still pending.
 Pi-MFX's containing feature release is 0.8.0; fallback tag is v0.7.6.
+
+Optional **Settings & Setup → String & chord calibration** collects original
+per-player guitar fingerprints, with diagrams, reference notes and a held-out
+check. Use the matching **ABI 4 native detector** and update the extension package
+together. The UI shows the note and a string/fret when sufficiently separated;
+otherwise it says String uncertain. These rejection thresholds are not a tested
+99% confidence claim. Repeat after changing guitar, pickup, tone or input. Saved
+examples can be disabled. Raw audio is not saved, and chord/string accuracy still
+requires real-guitar Pi validation.
+
+Calibration advances automatically after Start, with Pause/Resume. **Add more
+training** covers different fret positions and chord shapes while retaining useful
+examples from previous runs; repeat as often as desired. Models keep a bounded
+set of distinct examples and separate recent check samples. Choose **Replace
+examples** for a different guitar or changed pickup/tone setup.
+
+Use **Settings & Setup → Saved guitar setups** to name each guitar and switch
+between them. A quick Guitar dropdown also appears in training navigation. Each
+guitar keeps its tuning, connection setup and training; the last selection loads
+automatically for the player. Existing examples are retained as Guitar 1. Add a
+new guitar to keep its examples separate; Replace examples retrains the selected
+setup. This revision requires the matching ABI 4 native detector.
+
+**Playing view → String lanes** is available in Practice and Harmony. Choose
+lanes plus fretboard to see both. Repertoire's Note highway, Arcade's Scale Runner
+and Riff Highway use the same original renderer. Supported harmony arcade games
+also offer the lane style. Chord strums in repertoire remain wait-mode practice.
+
+Practice, Harmony and Repertoire include a **You played** live note/chord readout
+in every playing view. It keeps the last confirmed label through a fading tail
+and clears on a new attack or sustained silence. This display hold cannot award
+practice credit. Free Practice listens for both notes and chords. These changes
+use the existing ABI 4 detector; update the installed Pi-GTS package and reload.
 
 **Install/update from file** accepts `.pimfx-extension` JSON packages. Produce an
 offline package after building only the independent detector on the Pi:

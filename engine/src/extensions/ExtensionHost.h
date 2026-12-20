@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <condition_variable>
 #include <string>
 #include <thread>
 #include <functional>
@@ -24,7 +25,10 @@ public:
                  int64_t timelineFrame, double bpm, bool playing, unsigned beats=4,unsigned unit=4) noexcept;
     Json audioStatus() const;
     void setEventListener(std::function<void(const Json&)> listener);
-    void setStreamRequested(bool requested) { streamRequested_.store(requested, std::memory_order_release); }
+    void setStreamRequested(bool requested) {
+        { std::lock_guard<std::mutex> lock(senderWakeMutex_); streamRequested_.store(requested, std::memory_order_release); }
+        senderWake_.notify_all();
+    }
 
 private:
     static constexpr unsigned maximumFrames = 256;
@@ -57,6 +61,8 @@ private:
     std::function<void(const Json&)> eventListener_;
     SpscQueue<AudioPacket> audio_{16};
     std::thread sender_;
+    std::mutex senderWakeMutex_;
+    std::condition_variable senderWake_;
     uint64_t audioFrame_ = 0; // audio thread only, independent of transport jumps
     std::atomic<uint32_t> dropped_{0}, sent_{0};
 };

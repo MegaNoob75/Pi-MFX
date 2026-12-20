@@ -1,6 +1,7 @@
 #include "detector.h"
 #include "audio/PitchAnalysis.h"
 #include <array>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <new>
@@ -8,7 +9,7 @@
 
 namespace {
 constexpr double pi = 3.14159265358979323846;
-constexpr size_t capacity = 4096;
+constexpr size_t capacity = 16384;
 struct Detector {
     GtsConfig config{440, 55, 1400, 0.0025, 0.75, 2.6, 1, 0};
     GtsReading reading{};
@@ -16,30 +17,33 @@ struct Detector {
     std::array<double, capacity / 2 + 1> difference{};
     size_t write = 0, available = 0, decimation = 0;
     unsigned rate = 0, factor = 1;
-    uint64_t expected = 0, lastPitch = 0, lastChord = 0, lastAttack = 0, lastValid = 0;
+    uint64_t expected = 0, lastPitch = 0, lastChord = 0, lastAttack = 0, lastValid = 0, lastTimbre = 0;
     double fast = 0, slow = 0, filter1 = 0, filter2 = 0, filter3 = 0;
     bool armed = true;
     int pendingMidi = -1, confirmations = 0;
     void reset() {
         const auto onset = reading.onsetSerial, notes = reading.noteSerial;
         reading = {}; reading.onsetSerial = onset; reading.noteSerial = notes;
-        write = available = decimation = 0; rate = 0; expected = lastPitch = lastChord = lastAttack = lastValid = 0;
+        write = available = decimation = 0; rate = 0; expected = lastPitch = lastChord = lastAttack = lastValid = lastTimbre = 0;
         fast = slow = filter1 = filter2 = filter3 = 0; armed = true; pendingMidi = -1; confirmations = 0;
     }
     void copy(size_t count) {
         for (size_t i = 0; i < count; ++i) window[i] = ring[(write + capacity - count + i) % capacity];
     }
     void chord(unsigned analysisRate, uint64_t frame) {
-        if (!config.chordEnabled || available < 1024 || frame - lastChord < rate / 12) return;
+        const size_t count = std::min<size_t>(capacity, static_cast<size_t>(std::ceil(analysisRate * (config.minimum < 55 ? .52 : .36))));
+        if (!config.chordEnabled || available < count || frame - lastChord < rate / 12) return;
         lastChord = frame;
-        const size_t count = std::min<size_t>(available, 1536);
+        reading.chordFrame = frame;
+        reading.chordWindowMs = count * 1000.0 / analysisRate;
         copy(count);
         for (size_t i = 0; i < count; ++i)
             window[i] *= static_cast<float>(0.5 - 0.5 * std::cos(2 * pi * i / (count - 1)));
         double chroma[12]{};
-        // Expected-chord experiment: harmonic spectral evidence, not transcription
-        // or proof that every physical string rang. ~12 updates/sec only when requested.
-        for (int midi = 36; midi <= 88; ++midi) {
+        // Original spectral front end. Export register-specific evidence without
+        // consulting an expected chord; identity/ambiguity tracking is separate.
+        std::fill(std::begin(reading.noteEnergy), std::end(reading.noteEnergy), 0.0);
+        for (int midi = 12; midi <= 95; ++midi) {
             const double frequency = config.reference * std::pow(2.0, (midi - 69) / 12.0);
             if (frequency >= analysisRate * 0.45) continue;
             double best = 0;
@@ -52,6 +56,7 @@ struct Detector {
                 }
                 best = std::max(best, std::sqrt(std::max(0.0, a * a + b * b - coefficient * a * b)) / count);
             }
+            reading.noteEnergy[midi - 12] = best;
             chroma[midi % 12] += best;
         }
         double total = 0;
@@ -90,6 +95,9 @@ struct Detector {
             reading.valid = 0; reading.noteActive = 0; reading.confidence = 0;
             pendingMidi = -1; confirmations = 0;
             std::fill(std::begin(reading.chroma), std::end(reading.chroma), 0);
+            std::fill(std::begin(reading.noteEnergy), std::end(reading.noteEnergy), 0);
+            reading.chordFrame = 0;
+            reading.timbreFrame = 0;
         }
         if (expected - lastPitch < rate / 125) return;
         lastPitch = expected;
@@ -107,6 +115,26 @@ struct Detector {
                 const int midi = static_cast<int>(std::lround(reading.midiFloat));
                 reading.cents = (reading.midiFloat - midi) * 100; reading.confidence = pitch.confidence;
                 reading.valid = 1; lastValid = expected;
+                if (config.timbreEnabled && !reading.clipped && expected-lastTimbre >= rate/20) {
+                    lastTimbre=expected; reading.timbreFrame=expected;
+                    double total=0;
+                    for (size_t i=0; i<countNeeded; ++i)
+                        window[i]*=static_cast<float>(.5-.5*std::cos(2*pi*i/(countNeeded-1)));
+                    for (size_t h=0; h<8; ++h) {
+                        const double hz=pitch.frequency*(h+1);
+                        double a=0,b=0;
+                        if (hz < analysisRate*.45) {
+                            const double coefficient=2*std::cos(2*pi*hz/analysisRate);
+                            for (size_t i=0; i<countNeeded; ++i) {
+                                const double sample=window[i];
+                                const double next=sample+coefficient*a-b; b=a; a=next;
+                            }
+                            reading.harmonics[h]=std::sqrt(std::max(0.0,a*a+b*b-coefficient*a*b));
+                        } else reading.harmonics[h]=0;
+                        total+=reading.harmonics[h];
+                    }
+                    for (double& value:reading.harmonics) value=total>1e-9?value/total:0;
+                }
                 if (pendingMidi == midi) ++confirmations; else { pendingMidi = midi; confirmations = 1; }
                 if (confirmations >= 2 && (!reading.noteActive || reading.midi != midi)) {
                     reading.midi = midi; reading.noteActive = 1; ++reading.noteSerial;
@@ -121,7 +149,7 @@ struct Detector {
 };
 }
 extern "C" {
-int gts_abi() { return 1; }
+int gts_abi() { return 4; }
 void* gts_create() { return new(std::nothrow) Detector; }
 void gts_destroy(void* value) { delete static_cast<Detector*>(value); }
 void gts_reset(void* value) { if (value) static_cast<Detector*>(value)->reset(); }

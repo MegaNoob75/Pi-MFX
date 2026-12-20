@@ -3,7 +3,7 @@ import type { EngineClient } from "./api";
 import type { JsonObject } from "./json";
 
 // Host integration only. Training UI and dependencies live in extensions/pigts.
-export function useExtensionStatus(client: EngineClient, connected: boolean) {
+export function useExtensionStatus(client: EngineClient, connected: boolean, polling = false) {
     const [status, setStatus] = useState<JsonObject>({});
     const [error, setError] = useState("");
     const refresh = useCallback(async () => {
@@ -15,11 +15,11 @@ export function useExtensionStatus(client: EngineClient, connected: boolean) {
         let cancelled = false;
         let timer: number | undefined;
         const poll = async () => {
-            if (!cancelled) await refresh();
-            if (!cancelled) timer = window.setTimeout(poll, 3000);
+            if (!cancelled && !document.hidden) await refresh();
+            if (!cancelled && polling) timer = window.setTimeout(poll, 3000);
         };
         void poll();
         return () => { cancelled = true; window.clearTimeout(timer); };
-    }, [connected, refresh]);
+    }, [connected, refresh, polling]);
     return { status, error, refresh };
 }

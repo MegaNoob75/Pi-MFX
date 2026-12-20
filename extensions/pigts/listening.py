@@ -37,8 +37,9 @@ def plan(config,options,seed=0):
     config=music.settings({"mode":"wait","rounds":1,"duration":0,"ladder":False,"click":False,"family":"formula","bpm":options["bpm"]},config)
     board=music.positions(config);pitches=sorted({p for c in board for p in c["pitches"] if 30<=440*2**((p-69)/12)<=2000});scale=music.intervals(config)
     roots=[n for n in pitches if n%12==config["root"] and all(n+d in pitches for d in range(13))]
-    if not roots:raise ValueError("Include a chromatic octave from the Lab root in the visible fret/string range")
-    root=rng.choice(roots);choices=[];answer=None;model=[];targets=[];progression=[]
+    if not pitches:raise ValueError("Choose a visible fret/string range within 30–2000 Hz")
+    if family!="pitch" and not roots:raise ValueError("Include a chromatic octave from the Lab root in the visible fret/string range")
+    root=rng.choice(roots) if roots else pitches[0];choices=[];answer=None;model=[];targets=[];progression=[]
     if family=="pitch":model=[rng.choice(pitches)];targets=list(model)
     elif family=="interval":
         choices=list(INTERVALS) if options["difficulty"]!="beginner" else ["minor third","major third","perfect fourth","perfect fifth","octave"]
@@ -63,18 +64,18 @@ def plan(config,options,seed=0):
     if family in JAMS:steps[0]["accepts"]=pitches
     cues=[];listen_end=len(model)+1
     for i,n in enumerate(model):
-        cues.append({"voice":1,"quarter":i,"frequency":440*2**((n-69)/12),"gain":.075,"duration":.4})
+        cues.append({"voice":1,"quarter":i,"frequency":440*2**((n-69)/12),"gain":.075,"seconds":.4})
     if family=="missing":
         # Full phrase followed by the same phrase with one silent cell.
-        cues.extend({"voice":1,"quarter":len(model)+1+i,"frequency":440*2**((n-69)/12),"gain":.075,"duration":.4} for i,n in enumerate(model) if i!=missing)
+        cues.extend({"voice":1,"quarter":len(model)+1+i,"frequency":440*2**((n-69)/12),"gain":.075,"seconds":.4} for i,n in enumerate(model) if i!=missing)
         listen_end=2*len(model)+2
     end=listen_end+.01;cycle=end
     if family in JAMS:
         listen_end=0;end=options["bars"]*4;cycle=16;cues=[]
-        if options["click"]:cues.extend({"voice":0,"quarter":i,"frequency":1760 if i%4==0 else 1320,"gain":.08,"duration":.025} for i in range(16))
-        cues.extend({"voice":1,"quarter":i*4,"frequency":440*2**((36+c["root"]-69)/12),"gain":.07,"duration":.4} for i,c in enumerate(progression))
+        if options["click"]:cues.extend({"voice":0,"quarter":i,"frequency":1760 if i%4==0 else 1320,"gain":.08,"seconds":.025} for i in range(16))
+        cues.extend({"voice":1,"quarter":i*4,"frequency":440*2**((36+c["root"]-69)/12),"gain":.07,"seconds":.4} for i,c in enumerate(progression))
     pulse=rhythm.settings({"family":"subdivisions","bpm":options["bpm"],"beats":4,"unit":4,"bars":4,"accompaniment":"none","click":"off","verification":"pitch"})
-    key=hashlib.sha256(json.dumps([1,options,music.signature(config),seed],sort_keys=True).encode()).hexdigest()[:20]
+    key=hashlib.sha256(json.dumps([2,options,music.signature(config),seed],sort_keys=True).encode()).hexdigest()[:20]
     return {"id":key,"title":FAMILIES[family],"instructions":"Listen first. Name the sound where asked, then answer on your guitar. Hints make a run assisted.","settings":config,"steps":steps,"seed":seed,"rootName":music.NAMES[config["root"]],"scaleName":config["scale"],
         "listening":{"options":options,"model":model,"choices":choices,"answer":answer,"listenEnd":listen_end,"progression":progression,"scalePcs":[(config["root"]+i)%12 for i in scale],"missing":missing if family=="missing" else None},
         "rhythm":pulse,"guide":{"startQuarter":8,"endQuarter":8+end,"cycleQuarters":cycle,"cues":cues}}
@@ -141,7 +142,7 @@ class Ear(Clock,practice.Session):
 
 class Jam(Clock,practice.Session):
     def __init__(self,*args,**kwargs):
-        super().__init__(*args,**kwargs);self.mode="free";self.chord_index=0;self.last_event=0;self.pending=None;self.notes=[];self.seen_pitches=set();self.gap_start=None
+        super().__init__(*args,**kwargs);self.mode="free";self.chord_index=0;self.last_event=0;self.pending=None;self.notes=[];self.seen_pitches=set();self.gap_start=None;self.pending_pitch=None;self.pitch_since=None
         self.metrics={"chordToneHits":0,"guideToneHits":0,"spaceBeats":0,"motifReturns":0,"distinctNotes":0,"phrases":0};self.motif=None
     def feed(self,reading,frame,count,rate,timeline,bpm,playing,gate,meter=0):
         if not self.active or not self.sync(frame,count,rate,timeline,bpm,playing,meter):return
@@ -159,12 +160,16 @@ class Jam(Clock,practice.Session):
         for e in reading.get("events",[]):
             if e["kind"]=="attack" and e["id"]>self.last_event:
                 self.last_event=e["id"];at=e.get("correctedFrame",e["frame"])
-                if self.clock_origin<=at<self.clock_origin+self.plan["listening"]["options"]["bars"]*4*rate*60/bpm:self.pending=e;self.attacks+=1
-        if self.pending and self.frame-self.pending["frame"]>rate*.2:
+                if self.clock_origin<=at<self.clock_origin+self.plan["listening"]["options"]["bars"]*4*rate*60/bpm:
+                    if self.pending:self.ungraded+=1;self._feedback("Unresolved attack — neutral","neutral")
+                    self.pending=e;self.pending_pitch=self.pitch_since=None;self.attacks+=1
+        if self.pending and self.frame-self.pending["frame"]>rate*max(.2,reading.get("windowMs",40)/1000+.05):
             self.ungraded+=1;self.pending=None;self._feedback("Unclear attack — neutral","neutral")
-        if self.pending and self.frame-self.pending["frame"]>=rate*.035 and reading.get("valid") and reading.get("noteActive") and not reading.get("clipped"):
+        if not reading.get("valid") or not reading.get("noteActive") or reading.get("clipped"):self.pending_pitch=self.pitch_since=None
+        if self.pending and self.frame-self.pending["frame"]>=rate*max(.035,reading.get("windowMs",40)/1000) and reading.get("valid") and reading.get("noteActive") and not reading.get("clipped"):
             observed=reading["midiFloat"];midi=round(observed);pc=midi%12
-            if abs(observed-midi)*100<=self.config["toleranceCents"]:
+            if self.pending_pitch!=midi:self.pending_pitch=midi;self.pitch_since=frame
+            if abs(observed-midi)*100<=self.config["toleranceCents"] and self.frame-self.pitch_since>=rate*.02:
                 at=self.pending.get("correctedFrame",self.pending["frame"])
                 chord=self.plan["listening"]["progression"][int((at-self.clock_origin)/(rate*60/bpm)//4)%4]
                 allowed=chord["pcs"] if family in ("chordTones","application") else [chord["pcs"][1],chord["pcs"][3]] if family=="guideTones" else scale[:3] if family=="restricted" else scale

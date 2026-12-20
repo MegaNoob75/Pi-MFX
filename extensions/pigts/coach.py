@@ -25,6 +25,9 @@ def workout(progress,pathway="bluesRock",minutes=15):
         items.append({"id":namespace+":"+family,"page":namespace,"family":family,"title":title,"minutes":max(1,minutes//3),"reason":reason,"priority":priority})
     # Prefer due/less reliable work without overwriting the player's chosen setup.
     items.sort(key=lambda x:-x["priority"])
-    items[0]["minutes"]+=minutes-sum(x["minutes"] for x in items)
+    items.insert(0,{"id":"practice:chromatic","page":"practice","family":"chromatic","title":"Warm up slowly","minutes":1,"reason":"Separate each note at a comfortable pace. Stop if your hands feel strained.","priority":0})
+    items.append({"id":"arcade:noteHunt","page":"arcade","family":"noteHunt","title":"Finish with Note Hunt","minutes":1,"reason":"Apply note knowledge in a short game. Accuracy before speed.","priority":0})
+    for item in items:item["minutes"]=max(1,minutes//len(items))
+    items[1]["minutes"]+=minutes-sum(x["minutes"] for x in items)
     due=sorted((r for r in progress.get("listeningReview",{}).values() if r["due"]<=now),key=lambda r:r["due"])[:12]
     return {"pathway":pathway,"minutes":minutes,"items":items,"due":due,"basis":"Original pathway recipes, lifetime accuracy and local spaced-review dates. Suggestions are guidance, not a diagnosis or a performance assessment."}

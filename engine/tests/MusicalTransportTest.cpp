@@ -115,6 +115,17 @@ int main() {
         auto bad=program;bad.set("cycleQuarters",0);assert(!cues.command(bad,error));
         events.push(events.at(0));program.set("cues",events);assert(!cues.command(program,error));
     }
+    // Earlier repertoire/ear packages used duration; retain their intended tone length.
+    {
+        pimfx::MetronomeCues cues;std::string error;
+        auto events=pimfx::Json::array();
+        events.push(pimfx::Json::object({{"voice",1},{"quarter",0},{"frequency",1000},{"gain",.1},{"duration",.2}}));
+        assert(cues.command(pimfx::Json::object({{"token","legacy"},{"startQuarter",4},{"endQuarter",8},{"cycleQuarters",4},{"cues",events}}),error));
+        cues.beginBlock(64,48000);
+        pimfx::TransportBlock block;block.playing=true;block.bpm=120;block.framesPerSecond=48000;block.timelineFrame=4*24000+4812;
+        assert(cues.sample(block,0)>.02f); // Still audible at 100 ms, rather than a default 30 ms blip.
+        block.timelineFrame=4*24000+10012;assert(closeTo(cues.sample(block,0),0));
+    }
     std::cout << "MusicalTransport tests passed\n";
     return 0;
 }

@@ -41,6 +41,9 @@ private:
     bool queueWork(std::function<void()> work, size_t bytes = 0);
     void workLoop();
     void reapToneDownloads();
+    void syncExtensionView();
+    void scheduleExtensionView();
+    bool extensionViewDirty_ = false;
     std::mutex workMutex_;
     std::condition_variable workWake_;
     std::deque<std::pair<std::function<void()>, size_t>> workQueue_;

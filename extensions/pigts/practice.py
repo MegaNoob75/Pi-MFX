@@ -171,7 +171,18 @@ class Session:
                     self.wrong += 1; self.round_wrong += 1; self.streak = 0
                     key = str(target["midi"])
                     self.by_note.setdefault(key, {"correct": 0, "wrong": 0, "missed": 0})["wrong"] += 1
-                    self._feedback("Try the prompted pitch again", "retry")
+                    nearest=min(target["accepts"],key=lambda midi:abs(observed-midi))
+                    difference=observed-nearest;semitones=round(difference)
+                    names=("C","C#","D","D#","E","F","F#","G","G#","A","A#","B")
+                    def name(midi):return names[midi%12]+str(midi//12-1)
+                    if not target["pitchClass"] and semitones and semitones%12==0 and abs(difference-semitones)*100<=self.config["toleranceCents"]:
+                        octaves=abs(semitones)//12
+                        feedback=f"Right note name, {octaves} octave{'s' if octaves!=1 else ''} too {'high' if difference>0 else 'low'}. Aim for {name(nearest)}."
+                    elif abs(difference)<.5:feedback=f"A little {'sharp' if difference>0 else 'flat'} ({abs(difference)*100:.0f} cents). Settle on {name(nearest)}."
+                    else:
+                        guide="Use Hint to reveal the target." if self.config["family"]=="recall" else "Play the bright note marked by the arrow."
+                        feedback=f"Heard {name(round(observed))}; aim for {target['note']}. {guide}"
+                    self._feedback(feedback,"retry")
         if not self.active or self.mode != "timed" or self.round_origin is None:
             return
         spacing = rate * 60 / self.bpm / self.config["notesPerBeat"]
@@ -194,6 +205,9 @@ class Session:
             window = min(self.rate * .12, spacing * .30)
             at = event.get("correctedFrame", event["frame"])
             if abs(at - self._expected()) > window:
+                error=(at-self._expected())*1000/self.rate
+                message=f"Correct pitch, but {'late' if error>0 else 'early'} by {abs(error):.0f} ms. Follow the pulse."
+                if self.feedback!=message:self._feedback(message,"timing")
                 return
             if self.pending_attack:
                 self.timing.append((at - self._expected()) * 1000 / self.rate)
@@ -238,6 +252,7 @@ class Session:
                        "timingBiasMs": round(statistics.median(self.timing), 1) if self.timing else None,
                        "timingSpreadMs": round(statistics.pstdev(self.timing), 1) if len(self.timing) > 1 else None,
                        "byNote": self.by_note, "hints": self.hints, "positionVerification": "pitch-only"}
+        if "guided" in self.plan:self.result["guided"]=dict(self.plan["guided"])
         self._feedback("Session complete" if completed else reason or "Session stopped", "complete" if completed else "neutral")
 
     def state(self, full=False):
@@ -250,6 +265,7 @@ class Session:
                  "correct": self.correct, "wrong": self.wrong, "missed": self.missed, "ungraded": self.ungraded,
                  "streak": self.streak, "target": compact, "feedback": self.feedback, "feedbackKind": self.feedback_kind,
                  "feedbackId": self.feedback_id, "positionVerification": "pitch-only", "simulated": self.simulated}
+        value["visualQuarter"]=(self.frame-self.round_origin)/self.rate*self.bpm/60 if self.mode=="timed" and self.round_origin is not None else None
         if full:
             value.update(plan=self.plan, result=self.result)
         elif self.result:

@@ -35,6 +35,7 @@ FAMILIES = {
     "positions": ("Note locations", "Visit suggested locations of one note. Repeat attacks are required; only the sounding pitch can be verified."),
     "roots": ("Root awareness", "Find roots inside the displayed scale pattern."),
     "octaves": ("Octave connections", "Connect a root to its octave and back."),
+    "threeNps": ("3NPS · three notes per string", "Play all three notes on each suggested string in order. Select a seven-note scale and one position. Finger and physical string choice are guided; sounding pitch is verified."),
     "scale": ("Scale run", "Follow the scale in your selected direction and fret range."),
     "sequence": ("Scale sequences", "Practice thirds or groups of three/four to break out of straight scale runs."),
     "intervals": ("Interval jumps", "Return to the root between interval jumps. The interval name explains what to play next."),
@@ -47,7 +48,7 @@ FAMILIES = {
 DEFAULTS = {"courses": [[40], [45], [50], [55], [59], [64]], "instrumentLabel": "6-string guitar",
             "tuningLabel": "Standard", "frets": 24, "capo": 0, "fromFret": 0, "toFret": 12,
             "strings": [], "root": 0, "scale": "major", "customFormula": [0, 2, 4, 5, 7, 9, 11],
-            "labels": "notes", "handedness": "right", "family": "notes", "direction": "both",
+            "labels": "notes", "handedness": "right", "family": "notes", "direction": "both", "scalePosition": "", "connectPosition":False,
             "pattern": "thirds", "octaves": 1, "interval": 7, "permutation": "1234", "formula": "majorTriad",
             "mode": "wait", "bpm": 80, "notesPerBeat": 1, "rounds": 2, "targets": 12,
             "duration": 120, "toleranceCents": 35, "click": True, "ladder": False,
@@ -87,6 +88,10 @@ def settings(patch, previous=None):
         result.update({key: value for key, value in previous.items() if key in result})
     result.update({key: value for key, value in patch.items() if key in result})
     result["courses"] = courses(result["courses"])
+    if not isinstance(result["scalePosition"],str) or (result["scalePosition"] and (not result["scalePosition"].isdigit() or int(result["scalePosition"])>36)):
+        raise ValueError("Choose a scale position")
+    if previous and any(result[k]!=previous.get(k) for k in ("courses","capo","root","scale","customFormula","frets")):
+        result["scalePosition"]=""
     for key, lower, upper in (("frets", 12, 36), ("capo", 0, 12), ("fromFret", 0, 36), ("toFret", 0, 36),
                               ("root", 0, 11), ("octaves", 1, 3), ("interval", 1, 12), ("bpm", 30, 240),
                               ("notesPerBeat", 1, 2), ("rounds", 1, 8), ("targets", 4, 48), ("duration", 0, 1800),
@@ -103,7 +108,7 @@ def settings(patch, previous=None):
     if sorted(str(result["permutation"])) != list("1234"):
         raise ValueError("The finger pattern must contain 1, 2, 3 and 4 once each")
     result["permutation"] = str(result["permutation"])
-    for key in ("click", "ladder"):
+    for key in ("click", "ladder", "connectPosition"):
         if type(result[key]) is not bool:
             raise ValueError(key + " must be on or off")
     if not isinstance(result["strings"], list) or len(result["strings"]) > len(result["courses"]):
@@ -131,6 +136,8 @@ def settings(patch, previous=None):
         raise ValueError("Choose a listed scale or a custom formula")
     if result["maximumBpm"] < result["bpm"]:
         raise ValueError("The tempo ceiling must be at least the starting BPM")
+    if result["scalePosition"] and not any(p["id"]==result["scalePosition"] for p in scale_positions(result)):
+        raise ValueError("Choose All positions or a listed scale position for this tuning")
     return result
 
 
@@ -142,11 +149,43 @@ def intervals(config):
     return config["customFormula"] if config["scale"] == "custom" else SCALES[config["scale"]][1]
 
 
+def scale_positions(config):
+    """Connected pitch-derived positions; no claims about physical finger use."""
+    offsets=intervals(config);limit=config["frets"]-config["capo"]
+    if len(offsets) not in (5,7):return []
+    per_string=2 if len(offsets)==5 else 3
+    def frets(course):return [f for f in range(limit+1) if (course[0]+config["capo"]+f-config["root"])%12 in offsets]
+    low=frets(config["courses"][0]);result=[]
+    for index,anchor in enumerate(low):
+        first=low[index:index+per_string]
+        if len(first)!=per_string:continue
+        center=(first[0]+first[-1])/2;cells=[]
+        for string,course in enumerate(config["courses"]):
+            available=frets(course);pairs=[available[i:i+per_string] for i in range(len(available)-per_string+1)]
+            if not pairs:break
+            chosen=first if string==0 else min(pairs,key=lambda p:(abs((p[0]+p[-1])/2-center),p[0]))
+            cells.extend({"string":string,"fret":f} for f in chosen)
+        if len(cells)!=len(config["courses"])*per_string:continue
+        lo=min(c["fret"] for c in cells);hi=max(c["fret"] for c in cells)
+        if hi-lo>6:continue
+        degree=offsets.index((config["courses"][0][0]+config["capo"]+anchor-config["root"])%12)
+        result.append({"id":str(anchor),"number":degree+1,"fromFret":lo,"toFret":hi,"cells":cells})
+    return result
+
+
 def positions(config):
     selected = config["strings"] or list(range(len(config["courses"])))
     result = []
+    chosen=next((p for p in scale_positions(config) if p["id"]==config.get("scalePosition")),None) if config.get("scalePosition") and config["family"] in ("scale","sequence","recall","threeNps") else None
+    if config.get("scalePosition") and config["family"] in ("scale","sequence","recall","threeNps") and chosen is None:
+        raise ValueError("This scale position no longer fits. Choose All positions or a listed position in Fretboard Lab.")
+    allowed={(c["string"],c["fret"]) for c in chosen["cells"]} if chosen else None
+    if chosen and config.get("connectPosition"):
+        shapes=scale_positions(config);index=next(i for i,p in enumerate(shapes) if p["id"]==chosen["id"])
+        if index+1<len(shapes):allowed.update((c["string"],c["fret"]) for c in shapes[index+1]["cells"])
     for string in selected:
         for fret in range(config["fromFret"], config["toFret"] + 1):
+            if allowed is not None and (string,fret) not in allowed:continue
             pitches = [note + config["capo"] + fret for note in config["courses"][string]]
             interval = (pitches[0] - config["root"]) % 12
             degree = intervals(config).index(interval) + 1 if interval in intervals(config) else None
@@ -207,6 +246,18 @@ def plan(config, seed=0):
             candidates = [cell for cell in cells if any(midi % 12 == pc for midi in cell["pitches"])]
             midi = min(pitch for pitch in by_pitch if pitch % 12 == pc)
             append(midi, f"Find {NAMES[pc]}" + (" — the root" if family == "roots" else " in any octave"), candidates, True)
+    elif family == "threeNps":
+        if len(intervals(config))!=7 or not config["scalePosition"] or config["connectPosition"]:
+            raise ValueError("3NPS needs a seven-note scale and one selected position; turn Connect next position off")
+        route=[]
+        for string in config["strings"] or list(range(len(config["courses"]))):
+            group=sorted((cell for cell in cells if cell["string"]==string),key=lambda cell:cell["fret"])
+            if len(group)!=3:raise ValueError("Show the complete position: 3NPS needs all three notes on each selected string")
+            route.extend(group)
+        if config["direction"]=="down":route.reverse()
+        elif config["direction"]=="both":route+=list(reversed(route[:-1]))
+        for cell in route:
+            append(cell["midi"],f"3NPS · suggested string/course {cell['stringNumber']}, fret {cell['fret']} · {cell['note']}",[cell])
     elif family == "positions":
         targets = [cell for cell in cells if any(midi % 12 == config["root"] for midi in cell["pitches"])]
         if not targets:
@@ -254,7 +305,7 @@ def plan(config, seed=0):
                 for midi in scale_pitches(root)[:8]:
                     append(midi, f"Move the phrase to {NAMES[root]} — play {note_name(midi)}", root=root)
         else:
-            sequence = scale_pitches()
+            sequence = sorted(by_pitch) if config.get("scalePosition") and family in ("scale","sequence","recall","threeNps") else scale_pitches()
             if family == "sequence":
                 size = {"thirds": 3, "groups3": 3, "groups4": 4}[config["pattern"]]
                 sequence = [note for i in range(len(sequence) - size + 1) for note in ([sequence[i], sequence[i + 2]] if config["pattern"] == "thirds" else sequence[i:i + size])]

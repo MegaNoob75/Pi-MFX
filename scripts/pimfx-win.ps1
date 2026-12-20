@@ -31,6 +31,7 @@ function Escape-BashSingle([string]$Text) {
 }
 
 function Invoke-SshTool([string]$Exe, [string[]]$ExeArgs) {
+    Require-Command $Exe
     & $Exe @ExeArgs
     if ($LASTEXITCODE -ne 0) {
         throw "$Exe failed (exit $LASTEXITCODE)"
@@ -182,6 +183,7 @@ function Invoke-Pimfx([string]$ActionLine) {
 
 function Copy-LocalTree([string]$Mode) {
     Require-Command git
+    Require-Command tar
     Ensure-Login
     Enable-Askpass
     $archive = Join-Path $env:TEMP "pimfx-sync.tgz"
@@ -206,6 +208,7 @@ function Copy-LocalTree([string]$Mode) {
             "--exclude=ui/dist",
             "--exclude=engine/build",
             "--exclude=__pycache__",
+            "--exclude=.venv",
             "--exclude=*.pyc"
         )
         & tar -c -z -f $archive @excludes -C $Repo .
@@ -404,6 +407,7 @@ function Show-UpdateBranchMenu {
 }
 
 function Invoke-MenuAction([string]$Choice) {
+    if ($Choice -ne "L" -and $Choice -ne "l") { Ensure-Login }
     $userName = ""
     if ($script:Target -match "^(.*)@") {
         $userName = $Matches[1]
@@ -439,10 +443,8 @@ function Invoke-MenuAction([string]$Choice) {
 }
 
 function Show-Menu {
-    Require-Command ssh
-    Require-Command scp
-    Require-Command tar
-    Ensure-Login
+    $saved = Read-SavedLogin
+    if (-not $script:Target -and $saved) { $script:Target = $saved.target }
     while ($true) {
         Write-Host ""
         Write-Host "  +--------------------------------------------------+"
@@ -494,10 +496,6 @@ function Show-Menu {
         }
     }
 }
-
-Require-Command ssh
-Require-Command scp
-Require-Command tar
 
 if ($NoRebuild) {
     $Action = "CopyOnly"

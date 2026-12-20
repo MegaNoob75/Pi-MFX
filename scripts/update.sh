@@ -143,6 +143,8 @@ if [[ -d "$REPO_DIR/ui/dist" ]]; then
     rm -rf "$WEB_ROOT"
     install -d "$WEB_ROOT"
     cp -r "$REPO_DIR/ui/dist/." "$WEB_ROOT/"
+    # Remove tools left by the retired network-listening experiment.
+    rm -rf "${PREFIX:?}/share/pimfx/network-audio"
 fi
 
 if [[ -f /etc/systemd/system/pimfx.service ]]; then

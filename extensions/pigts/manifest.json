@@ -17,6 +17,11 @@
     "fretboard-practice-v1",
     "arcade-v1",
     "expected-chord-experiment-v1",
+    "chord-identity-v1",
+    "instrument-calibration-v1",
+    "guitar-setups-v1",
+    "string-lanes-v1",
+    "live-playing-v1",
     "host-observation-v1",
     "local-profiles-v1",
     "exercise-packs-v1",
@@ -24,6 +29,9 @@
     "harmony-training-v1",
     "rhythm-training-v1",
     "repertoire-v1",
-    "listening-coach-v1"
+    "listening-coach-v1",
+    "learning-tools-v1",
+    "interactive-studies-v1",
+    "guitar-preview-voices-v1"
   ]
 }

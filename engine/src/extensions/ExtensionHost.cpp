@@ -73,7 +73,7 @@ void ExtensionHost::closeHelper() {
     if (process_ > 0) {
         // The helper owns the extension child and handles termination itself.
         kill(process_, SIGTERM);
-        for (int i = 0; i < 50; ++i) {
+        for (int i = 0; i < 200; ++i) {
             if (waitpid(process_, nullptr, WNOHANG) != 0) { process_ = -1; break; }
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
@@ -85,7 +85,7 @@ void ExtensionHost::closeHelper() {
 
 void ExtensionHost::stop() {
     std::lock_guard<std::mutex> lock(rpcMutex_);
-    closeHelper(); stopping_.store(true);
+    closeHelper(); { std::lock_guard<std::mutex> wakeLock(senderWakeMutex_); stopping_.store(true); } senderWake_.notify_all();
     if (sender_.joinable()) sender_.join();
 }
 
@@ -96,7 +96,12 @@ Json ExtensionHost::request(const std::string& action, const Json& payload, std:
 #if defined(__linux__)
     const std::string line = Json::object({{"action", action}, {"payload", payload}}).dump() + "\n";
     if (line.size() > 12u * 1024u * 1024u) { error = "extension request exceeds 12 MiB"; return Json(); }
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
+    const std::string serviceCommand = action == "service" ? payload["command"].asString() : "";
+    const bool lifecycle = action == "install" || action == "install-bundled" || action == "rollback" || action == "uninstall";
+    const bool workerChange = action == "start" || action == "stop" || action == "enable" || action == "disable";
+    const int timeoutSeconds = lifecycle ? 120 : workerChange ? 30
+        : serviceCommand.rfind("repertoire/", 0) == 0 || serviceCommand.rfind("backup/", 0) == 0 ? 25 : 12;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSeconds);
     size_t offset = 0;
     while (std::chrono::steady_clock::now() < deadline) {
         pollfd descriptor{offset < line.size() ? input_ : output_,
@@ -166,6 +171,11 @@ void ExtensionHost::sendAudio() {
     int fd = -1;
     std::string boundPath;
     while (!stopping_.load(std::memory_order_relaxed)) {
+        {
+            std::unique_lock<std::mutex> lock(senderWakeMutex_);
+            senderWake_.wait(lock, [this] { return stopping_.load() || streamRequested_.load(); });
+        }
+        if (stopping_.load()) break;
         std::string path;
         { std::lock_guard<std::mutex> lock(endpointMutex_); path = endpoint_; }
         const std::string returnPath = path.empty() ? "" : path + ".host";

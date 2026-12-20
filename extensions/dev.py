@@ -39,7 +39,7 @@ def run(data, port):
             def do_GET(self):
                 parsed = urlparse(self.path)
                 path = "web/index.html" if parsed.path == "/" else parse_qs(parsed.query).get("path", [""])[0]
-                if path not in ("web/index.html", "web/style.css", "web/app.js", "web/setup.js", "web/lab.js", "web/lab.css", "web/arcade.js", "web/arcade.css", "web/pages.js", "web/pages.css", "web/harmony.js", "web/harmony.css", "web/rhythm.js", "web/rhythm.css", "web/repertoire.js", "web/repertoire.css", "web/import-worker.js", "web/alphaTab.min.js", "web/alphaTab.LICENSE.txt", "web/alphaTab.NOTICE.txt", "web/listening.js", "web/listening.css", "web/coaching.js", "web/Pi-GTS.LICENSE.txt"):
+                if path not in ("web/index.html", "web/style.css", "web/app.js", "web/guitar-voice.js", "web/setup.js", "web/lab.js", "web/lab.css", "web/arcade.js", "web/arcade.css", "web/pages.js", "web/pages.css", "web/harmony.js", "web/harmony.css", "web/rhythm.js", "web/rhythm.css", "web/repertoire.js", "web/repertoire.css", "web/import-worker.js", "web/alphaTab.min.js", "web/alphaTab.LICENSE.txt", "web/alphaTab.NOTICE.txt", "web/listening.js", "web/listening.css", "web/coaching.js", "web/learning.js", "web/studies.js", "web/training-layout.js", "web/Pi-GTS.LICENSE.txt"):
                     self.reply("Not found", "text/plain", 404)
                     return
                 mime = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".txt": "text/plain"}

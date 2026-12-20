@@ -1,0 +1,20 @@
+/* Live labels must work without a fretboard and without delaying pitch output. */
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const sandbox={window:{},document:{readyState:'loading',addEventListener(){}}};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pigts/web/live-reading.js'),'utf8'),sandbox);
+const describe=sandbox.window.pigtsLiveReading.describe;
+const note={valid:true,note:'E4',midi:64,midiFloat:64,stringDetection:{certain:true,string:1,fret:0}};
+assert.equal(describe(note,{mode:'pitch'}).value,'E4');
+assert.ok(describe(note,{mode:'pitch'}).detail.includes('OPEN'));
+const chord={resolved:true,tonesStable:true,stable:true,status:'identified',name:'C',pitchClasses:[0,4,7]};
+assert.equal(describe({...note,chord:{identification:chord}},{mode:'training'}).kind,'chord');
+assert.equal(describe({...note,chord:{identification:chord}},{mode:'training',target:{targetKind:'note'}}).value,'E4','note exercises must show pitch immediately');
+const held={...note,valid:false,display:{note:{...note},string:note.stringDetection,chord:null,held:true}};
+assert.equal(describe(held,{mode:'pitch'}).value,'E4');assert.ok(describe(held,{mode:'pitch'}).detail.toLowerCase().includes('last confirmed'));
+const cleared={...note,chord:{identification:chord},display:{note:{...note},chord:null,string:null}};
+assert.equal(describe(cleared,{mode:'training'}).kind,'note');assert.ok(describe(cleared,{mode:'training'}).detail.includes('String uncertain'));
+const ambiguous={...chord,name:null,pitchClasses:[0,4,7,9]};
+assert.equal(describe({chord:{identification:ambiguous}},{mode:'training',target:{targetKind:'chord',chord:'Am7',chordNotes:[45,48,52,55]}}).value,'Am7');
+assert.equal(describe({clipped:true,...note},{mode:'pitch'}).kind,'warning');
+assert.equal(describe({},{mode:'pitch'}).kind,'waiting');
+console.log('Live reading: immediate notes, chords, target naming, fading labels, clipping and silence passed.');

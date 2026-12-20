@@ -82,13 +82,13 @@ class FrameScoringTests(unittest.TestCase):
         self.feed(s,0);self.assertTrue(s.ready)
         return s
 
-    def feed(self,s,frame,event=None,rms=0,peak=.1,clipped=False,pitched=False):
+    def feed(self,s,frame,event=None,rms=0,peak=.1,clipped=False,pitched=False,midi=None):
         frame=int(frame)
         while s.active and s.ready and s.previous_timeline<frame:
             at=s.previous_timeline;count=min(480,frame-at)
             quiet={"rms":0,"peak":0,"valid":False,"noteActive":False,"events":[]}
             s.feed(quiet,at,count,48000,at,s.options["bpm"],True,.0025,(s.options["beats"]<<8)|s.options["unit"])
-        reading={"rms":rms,"peak":peak,"clipped":clipped,"valid":pitched,"noteActive":pitched,"midiFloat":s.plan["steps"][0]["midi"],"events":[event] if event else []}
+        reading={"rms":rms,"peak":peak,"clipped":clipped,"valid":pitched,"noteActive":pitched,"midiFloat":s.plan["steps"][0]["midi"] if midi is None else midi,"events":[event] if event else []}
         s.feed(reading,frame,480,48000,frame,s.options["bpm"],True,.0025,(s.options["beats"]<<8)|s.options["unit"])
 
     def event(self,serial,frame,corrected=None):return {"kind":"attack","id":serial,"frame":frame,"correctedFrame":frame if corrected is None else corrected}
@@ -109,6 +109,21 @@ class FrameScoringTests(unittest.TestCase):
         s=self.session();start=int(s.origin);event=self.event(1,start)
         self.feed(s,start,event,rms=.1);self.feed(s,start+480,event,rms=.1);self.feed(s,start+48000)
         self.assertEqual(s.correct,1);self.assertEqual(s.attacks,1);self.assertEqual(s.extra,0)
+
+    def test_confident_wrong_pitch_is_a_retry(self):
+        s=self.session(verification="pitch");start=int(s.origin);wrong=s.plan["steps"][0]["midi"]+1
+        self.feed(s,start,self.event(1,start),rms=.1,pitched=True,midi=wrong)
+        self.feed(s,start+3840,rms=.1,pitched=True,midi=wrong)
+        self.feed(s,start+40000)
+        self.assertEqual(s.wrong,1);self.assertEqual(s.ungraded,0)
+
+    def test_confirmed_pitch_is_not_invalidated_by_its_decay(self):
+        s=self.session(verification="pitch");start=int(s.origin)
+        self.feed(s,start,self.event(1,start),rms=.1,pitched=False)
+        self.feed(s,start+2880,rms=.1,pitched=True)
+        self.feed(s,start+9600,rms=.1,pitched=False)
+        self.feed(s,start+40000)
+        self.assertEqual(s.correct,1);self.assertEqual(s.ungraded,0)
 
     def test_pitch_confirmation_can_resolve_initial_pitch_window_uncertainty(self):
         s=self.session(verification="pitch");start=int(s.origin)

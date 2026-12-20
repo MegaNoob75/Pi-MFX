@@ -58,7 +58,8 @@ class ListeningTests(unittest.TestCase):
             s._feedback("wrong","retry");self.assertEqual(s.combo,0)
     def test_coach_explains_priority_and_respects_duration(self):
         for pathway in coach.PATHWAYS:
-            workout=coach.workout({},pathway,5);self.assertEqual(sum(i["minutes"] for i in workout["items"]),5);self.assertEqual(len(workout["items"]),3)
+            workout=coach.workout({},pathway,5);self.assertEqual(sum(i["minutes"] for i in workout["items"]),5);self.assertEqual(len(workout["items"]),5)
+            self.assertEqual(workout["items"][0]["page"],"practice");self.assertEqual(workout["items"][-1]["page"],"arcade")
             self.assertTrue(all(i["reason"] for i in workout["items"]))
         with self.assertRaises(ValueError):coach.workout({},"unknown",15)
 

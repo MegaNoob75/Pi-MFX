@@ -59,6 +59,21 @@ class PassageTests(unittest.TestCase):
         target=lesson["steps"][0]
         self.assertTrue(s.confirms_pitch({"valid":True,"noteActive":True,"midiFloat":target["midi"]},target))
         self.assertFalse(s.confirms_pitch({"valid":True,"noteActive":True,"midiFloat":target["midi"]+12},target))
+
+    def test_wait_song_chord_uses_target_tones_without_needing_a_name(self):
+        note=self.score["tracks"][0]["events"][0]["notes"][0]
+        self.score["tracks"][0]["events"][0]["notes"]=[{**note,"midi":n} for n in (48,52,55,57)]
+        lesson=self.plan(poly="strum",mode="wait",tuningConfirmed=True)
+        session=repertoire.Wait(lesson,"p",False,{"reference":440})
+        target=session.target();self.assertEqual(target["targetKind"],"chord")
+        pcs=sorted({n%12 for n in target["chordNotes"]})
+        for frame in range(0,30000,480):
+            reading={"rms":.1,"valid":False,"clipped":False,"events":[{"kind":"attack","frame":0,"id":1}] if frame==0 else [],
+                     "chord":{"frame":frame+480,"windowMs":360,"chroma":[1/len(pcs) if pc in pcs else 0 for pc in range(12)],
+                              "identification":{"resolved":True,"tonesStable":True,"pitchClasses":pcs,"status":"ambiguous"}}}
+            session.feed(reading,frame,480,48000,frame,80,False,.0025)
+        self.assertEqual(session.correct,1)
+        self.assertEqual(session.wrong,0)
     def test_import_chunks_retry_and_player_scope(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);library=score.Library(root,root);raw=json.dumps(self.score).encode();u=library.begin({"kind":"gp","size":len(raw),"name":"mine.gp"},"a")

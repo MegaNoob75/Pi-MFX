@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(pigts_detector VERSION 0.2.0 LANGUAGES CXX)
+project(pigts_detector VERSION 0.5.0 LANGUAGES CXX)
 add_library(pigts_detector SHARED detector.cpp)
 target_compile_features(pigts_detector PRIVATE cxx_std_17)
 set(PIGTS_SHARED_DSP_INCLUDE "${CMAKE_CURRENT_LIST_DIR}/../../../engine/src" CACHE PATH "Pi-MFX shared DSP headers")

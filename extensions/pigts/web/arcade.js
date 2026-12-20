@@ -7,6 +7,7 @@
     const title=midi=>names[((midi%12)+12)%12]+(Math.floor(midi/12)-1);
     const glyphs={noteHunt:"✦",scaleRunner:"≋",intervalJump:"⌁",bendPilot:"◈",memoryTrail:"✧",chordSwitch:"⇄",chordBuilder:"▥",stringHopper:"⋈",vibratoWave:"∿",harmonyBridge:"⌘",arpeggioWeaver:"♧"};
     const subtitles={noteHunt:"CONSTELLATION QUEST",scaleRunner:"NEON HIGHWAY",intervalJump:"SKY ISLANDS",bendPilot:"PRECISION FLIGHT",memoryTrail:"ECHO FOREST",chordSwitch:"HARMONIC GATES",chordBuilder:"TONE TOWERS",stringHopper:"STRING SPRINGS",vibratoWave:"CENTRE & CONTROL",harmonyBridge:"VOICE CONNECTIONS",arpeggioWeaver:"THE STRING LOOM"};
+    const laneGames=new Set(["chordSwitch","chordBuilder","stringHopper","harmonyBridge","arpeggioWeaver"]);
     const harmonyGames=new Set(["chordSwitch","chordBuilder","stringHopper","vibratoWave","harmonyBridge","arpeggioWeaver"]);
     const rhythmGames=new Set(["rhythmDefender","ghostBeat","accentQuest","grooveBuilder"]);
     Object.assign(glyphs,{rhythmDefender:"▰",ghostBeat:"◌",accentQuest:"◆",grooveBuilder:"▤"});
@@ -25,7 +26,7 @@
     const active=()=>!!session?.active;
     const text=(id,value)=>{ if($(id).textContent!==String(value)) $(id).textContent=String(value); };
     const message=value=>text("arcade-message",value || "");
-    const reduced=()=>options?.motion==="reduced" || (options?.motion!=="full" && motion.matches);
+    const reduced=()=>document.documentElement.dataset.gtsReduced==="true" || options?.motion==="reduced" || (options?.motion!=="full" && (motion.matches||document.documentElement.dataset.gtsReduced==="true"));
     const current=()=>session && session.arcade.game===options?.game ? session : null;
     const fieldIds=["difficulty","bend","quality","motion","sound","verification","rhythmBpm","rhythmAccompaniment"];
     function controls() {
@@ -132,7 +133,6 @@
         if(changed) { finished=""; feedback=-1; particles=[]; hintUntil=0; wave=[]; }
         session={...next,plan:next.plan || (!changed ? session?.plan : null)};
         if(changed && session.plan) { options=session.plan.arcade; fill(); }
-        if(changed && next.active) lab.openArcade();
         lastUpdate=performance.now();
         if(next.arcade.game==="vibratoWave"&&Number.isFinite(next.harmony?.cents)&&wave.at(-1)?.frame!==next.frame){wave.push({frame:next.frame,cents:next.harmony.cents});wave=wave.slice(-180);}
         if(feedback!==next.feedbackId) {
@@ -230,19 +230,8 @@
         label("FIND",480,188,13,"#9fb8da"); label(names[pc],480,245,55,"#d7f3ff"); label("ANY OCTAVE",480,278,10,"#99b6d3");
     }
     function scaleRunner(state,time) {
-        circle(480,100,52,"#5c9cbd22"); line(0,167,960,167,"#54c9c45c",2);
-        for(let i=0;i<=6;i++) line(480+(i-3)*35,167,480+(i-3)*220,420,"#4196925a");
-        const phase=reduced() ? .3 : (time*.55)%1;
-        for(let i=0;i<9;i++) { const t=(i+phase)/9,y=167+t*t*253; line(480-660*t,y,480+660*t,y,"#4ad7bd44"); }
-        line(110,350,850,350,"#9ffff0",3); label("PLAY LINE",825,379,10,"#8df2de");
-        const steps=state?.plan?.steps || preview?.steps || [],index=state?.index || 0;
-        for(let i=4;i>=0;i--) {
-            const step=steps[index+i]; if(!step) continue;
-            const lane=((step.midi%7)-3),distance=i/5,x=480+lane*(72-distance*40),y=330-distance*165;
-            polygon([[x-28,y],[x,y-13],[x+28,y],[x,y+13]],i===0 ? "#9bffe3" : "#296b79");
-            label(step.note,x,y-23,i===0 ? 22 : 14,i===0 ? "#d4fff5" : "#8bbfc5");
-        }
-        if(state?.countIn) label(String(state.countIn),480,125,64,"#b4fff0");
+        const plan=state?.plan||preview;if(!plan)return;
+        window.pigtsHighway.draw(ctx,{plan,index:state?.index||0,mode:"wait",countIn:state?.countIn,feedback:state?.feedbackKind,colourBlind:snapshot?.appearance?.colourBlind,targetColour:snapshot?.appearance?.targetNoteColor||"#ffdf38"});
     }
     function intervalJump(state,time) {
         circle(785,70,48,"#b8b4f326");
@@ -355,11 +344,8 @@
         ctx.fillStyle="#102a2a";ctx.fillRect(0,280,960,140);rhythmRibbon(state,340);label("BUILD A LIVING GROOVE",480,45,20,"#b8e7d5");
     }
     function riffHighway(state,time){
-        const plan=state?.plan||preview;if(!plan)return;const idx=state?.rhythm?.displayIndex??state?.index??0,q=state?.rhythm?.quarter??plan.steps[idx]?.quarter??0;
-        for(let i=0;i<6;i++)line(80,90+i*47,930,90+i*47,"#8ed9d54d",1+i*.2);
-        line(240,65,240,355,"#ffda99",4);
-        for(const s of plan.steps.slice(Math.max(0,idx-2),idx+18)){const x=240+(s.quarter-q)*115;if(x<80||x>930)continue;for(const p of s.positions){const y=90+(plan.settings.courses.length-1-p.string)*235/Math.max(1,plan.settings.courses.length-1);circle(x,y,18,s.index===idx?"#ffda99":"#8fddc6");label(String(p.fret),x,y+5,17,"#153b38");}}
-        label(plan.title,480,40,20,"#c5e9e2");label("ENGINE TIMING · YOUR GUITAR",480,388,13,"#99c6c5");
+        const plan=state?.plan||preview;if(!plan)return;
+        window.pigtsHighway.draw(ctx,{plan,index:state?.rhythm?.displayIndex??state?.index??0,quarter:state?.rhythm?.quarter,mode:state?.mode||"wait",countIn:state?.countIn,feedback:state?.feedbackKind,colourBlind:snapshot?.appearance?.colourBlind,targetColour:snapshot?.appearance?.targetNoteColor||"#ffdf38"});
     }
     function passageChallenge(state,time){
         const plan=state?.plan||preview;if(!plan)return;const idx=state?.index||0;
@@ -390,7 +376,9 @@
         const dt=Math.min(.06,(now-lastPaint)/1000); lastPaint=now;
         const state=current(),time=reduced() || state?.rhythm?.hideCursor ? 0 : now/1000;
         backdrop(time,options.game);
-        ({noteHunt,scaleRunner,intervalJump,bendPilot,memoryTrail,chordSwitch,chordBuilder,stringHopper,vibratoWave,harmonyBridge,arpeggioWeaver,rhythmDefender,ghostBeat,accentQuest,grooveBuilder,riffHighway,passageChallenge,echoQuest,intervalDetective,missingNoteDetective,chordToneJourney})[options.game](state,time);
+        if(snapshot?.appearance?.trainingVisual!=="board"&&snapshot?.appearance?.trainingVisual&&laneGames.has(options.game)){
+            window.pigtsHighway.draw(ctx,{plan:state?.plan||preview,index:state?.index||0,mode:"wait",countIn:state?.countIn,feedback:state?.feedbackKind,colourBlind:snapshot?.appearance?.colourBlind,targetColour:snapshot?.appearance?.targetNoteColor||"#ffdf38"});
+        }else ({noteHunt,scaleRunner,intervalJump,bendPilot,memoryTrail,chordSwitch,chordBuilder,stringHopper,vibratoWave,harmonyBridge,arpeggioWeaver,rhythmDefender,ghostBeat,accentQuest,grooveBuilder,riffHighway,passageChallenge,echoQuest,intervalDetective,missingNoteDetective,chordToneJourney})[options.game](state,time);
         if(state?.active && state.mode!=="timed" && !state.rhythm && !state.arcade.memory?.preview) {
             const remaining=Math.max(0,state.arcade.remaining-Math.min(.12,(now-lastUpdate)/1000));
             ctx.fillStyle="#ffffff10"; ctx.fillRect(90,408,780,4); ctx.fillStyle="#b6b4ff"; ctx.fillRect(90,408,780*remaining/state.arcade.limit,4);
@@ -427,7 +415,7 @@
         snapshot=event.detail;
         if(!catalog) return;
         if(boot && snapshot.bootId!==boot) {
-            session=null; silence(); heard=""; finished=""; $("arcade-result").hidden=true; updateHud();
+            sequence=0;session=null; silence(); heard=""; finished=""; $("arcade-result").hidden=true; updateHud();
             void lab.restoreClock().catch(error=>message(error.message));
         }
         boot=snapshot.bootId;

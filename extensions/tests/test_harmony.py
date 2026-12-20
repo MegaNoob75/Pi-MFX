@@ -88,22 +88,40 @@ class CurriculumTests(unittest.TestCase):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_held_chord_display_cannot_award_a_target(self):
+        session=self.session(verification="strum",progression="one")
+        pcs=sorted({n%12 for n in session.target()["chordNotes"]})
+        for frame in range(0,30000,480):
+            reading={"valid":False,"rms":.1,"events":[{"kind":"attack","id":1,"frame":0}] if frame==0 else [],
+                     "chord":{"frame":frame+480,"windowMs":360,"chroma":[0]*12,"identification":{"resolved":False,"tonesStable":False}},
+                     "display":{"chord":{"resolved":True,"tonesStable":True,"pitchClasses":pcs},"held":True}}
+            session.feed(reading,frame,480,48000,frame,80,False,.0025)
+        self.assertEqual(session.correct,0)
     def session(self,**patch):
         lesson=harmony.plan(harmony.music.settings({"toFret":24}),harmony.settings({"repeats":1,"duration":0,**patch}))
         return harmony.Session(lesson,"player",False,{"reference":440})
 
-    def feed(self,session,frame,midi=None,chroma=None,attack=None,confidence=.8):
+    def feed(self,session,frame,midi=None,chroma=None,attack=None,confidence=.8,identity=None):
         events=[{"kind":"attack","id":attack,"frame":frame}] if attack is not None else []
         reading={"valid":midi is not None,"noteActive":midi is not None,"midiFloat":midi or 0,"midi":round(midi or 0),"rms":.1 if midi is not None or chroma else 0,
-                 "confidence":confidence,"chord":{"chroma":chroma or [0]*12},"events":events,"windowMs":40}
+                 "confidence":confidence,"chord":{"chroma":chroma or [0]*12,"identification":identity,"frame":frame+480,"windowMs":360},"events":events,"windowMs":40}
         session.feed(reading,frame,480,48000,frame,80,True,.0025)
 
     def test_chord_evidence_needs_fresh_attack_and_stable_coverage(self):
         session=self.session(verification="strum",progression="one",repeats=2)
         pcs={n%12 for n in session.target()["chordNotes"]};chroma=[.9/len(pcs) if pc in pcs else .1/(12-len(pcs)) for pc in range(12)]
-        for frame in range(0,30000,480):self.feed(session,frame,chroma=chroma,attack=1 if frame==0 else None)
+        for frame in range(0,30000,480):self.feed(session,frame,chroma=chroma,attack=1 if frame==0 else None,identity={"stable":True,"tonesStable":True,"resolved":True,"status":"identified","pitchClasses":sorted(pcs)})
         self.assertEqual(session.correct,1)
         for frame in range(30000,60000,480):self.feed(session,frame,chroma=chroma)
+        self.assertEqual(session.correct,1)
+
+    def test_equivalent_names_verify_requested_chord_without_disambiguation(self):
+        session=self.session(verification="strum",progression="one")
+        pcs=sorted({n%12 for n in session.target()["chordNotes"]})
+        chroma=[1/len(pcs) if pc in pcs else 0 for pc in range(12)]
+        identity={"status":"ambiguous","resolved":True,"tonesStable":True,"pitchClasses":pcs,"name":None}
+        for frame in range(0,30000,480):
+            self.feed(session,frame,chroma=chroma,attack=1 if frame==0 else None,identity=identity)
         self.assertEqual(session.correct,1)
 
     def test_single_periodic_note_cannot_claim_a_chord(self):
@@ -111,6 +129,43 @@ class EvidenceTests(unittest.TestCase):
         pcs={n%12 for n in session.target()["chordNotes"]};chroma=[1/len(pcs) if pc in pcs else 0 for pc in range(12)]
         for frame in range(0,30000,480):self.feed(session,frame,48,chroma,1 if frame==0 else None,confidence=1)
         self.assertEqual(session.correct,0);self.assertTrue(session.slot_uncertain)
+
+    def test_repeated_strums_do_not_keep_resetting_target_settle(self):
+        session=self.session(verification="strum",progression="one",quality="power",family="powerChords")
+        pcs=sorted({n%12 for n in session.target()["chordNotes"]})
+        identity={"resolved":True,"tonesStable":True,"pitchClasses":pcs}
+        for frame in range(0,30000,480):
+            self.feed(session,frame,session.plan["steps"][0]["midi"],chroma=[1/len(pcs) if pc in pcs else 0 for pc in range(12)],attack=frame if frame%4800==0 else None,confidence=1,identity=identity)
+        self.assertEqual(session.correct,1)
+
+    def test_old_window_cannot_score_new_target_even_with_stable_identity(self):
+        session=self.session(verification="strum",progression="one")
+        target=session.target();pcs=sorted({n%12 for n in target["chordNotes"]})
+        for frame in range(0,30000,480):
+            reading={"rms":.1,"valid":False,"events":[{"kind":"attack","id":1,"frame":0}] if frame==0 else [],
+                     "chord":{"frame":1000,"windowMs":360,"chroma":[1/len(pcs) if pc in pcs else 0 for pc in range(12)],"identification":{"resolved":True,"tonesStable":True,"pitchClasses":pcs}}}
+            session.feed(reading,frame,480,48000,frame,80,False,.0025)
+        self.assertEqual(session.correct,0)
+
+    def test_expected_only_chroma_never_confirms_a_strummed_chord(self):
+        session=self.session(verification="strum",progression="one")
+        pcs={n%12 for n in session.target()["chordNotes"]}
+        chroma=[1/len(pcs) if pc in pcs else 0 for pc in range(12)]
+        for frame in range(0,30000,480):
+            self.feed(session,frame,chroma=chroma,attack=1 if frame==0 else None)
+        self.assertEqual(session.correct,0)
+        self.assertEqual(session.wrong,0)
+
+    def test_wrong_identified_chord_is_reported_without_awarding_target(self):
+        session=self.session(verification="strum",progression="one")
+        pcs={n%12 for n in session.target()["chordNotes"]}
+        wrong=sorted({(pc+1)%12 for pc in pcs})
+        chroma=[1/len(pcs) if pc in pcs else 0 for pc in range(12)]
+        for frame in range(0,30000,480):
+            self.feed(session,frame,chroma=chroma,attack=1 if frame==0 else None,identity={"stable":True,"tonesStable":True,"resolved":True,"status":"identified","pitchClasses":wrong,"name":"Different chord"})
+        self.assertEqual(session.correct,0)
+        self.assertIn("Not matched yet",session.feedback)
+        self.assertIn("Other tones:",session.feedback)
 
     def test_partial_spectrum_is_neutral_not_a_wrong_voicing(self):
         session=self.session(verification="strum",timeout=1,progression="one")

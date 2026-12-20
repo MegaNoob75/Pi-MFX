@@ -29,6 +29,7 @@
     }
     async function run(work){if(busy)return;busy=true;window.dispatchEvent(new CustomEvent("pigts:arcade-busy",{detail:true}));controls();message("");try{await work();}catch(error){message(error.message);}finally{busy=false;window.dispatchEvent(new CustomEvent("pigts:arcade-busy",{detail:false}));controls();}}
     async function stopEngine(id=owned){
+        if(id&&owned&&id!==owned)return;
         if(cleanup)return cleanup;if(!id)return;
         cleanup=bridge.call("host/rhythm",{enabled:false,id}).then(()=>{if(owned===id)owned="";cleanupError="";}).catch(error=>{cleanupError=error.message;message("Couldn't restore engine controls: "+cleanupError);throw error;}).finally(()=>{cleanup=null;controls();});
         return cleanup;
@@ -48,7 +49,7 @@
         if(next?.kind!=="rhythm"||next.profile!==profile)return;
         if(next.id===session?.id&&(next.revision<session.revision||(next.revision===session.revision&&next.frame<session.frame))){if(next.plan&&!session.plan)session.plan=next.plan;return;}
         const changed=next.id!==session?.id;session={...next,plan:next.plan||(!changed?session?.plan:null)};lastUpdate=performance.now();
-        if(changed){finished="";if(next.active)pages.go("rhythm");}render();
+        if(changed){finished="";}render();
         if(!next.active&&finished!==next.id){finished=next.id;void stopEngine(next.id).catch(()=>{});void refreshStats().catch(error=>message(error.message));void bridge.call("state").catch(()=>{});}
     }
     async function start(){await lab.prepare();await save();if(!preview)throw Error("Choose a valid rhythm first.");let id="";try{const result=await bridge.call("rhythm/start");id=result.practice.id;take(result.practice);take((await prepareEngine(result.practice)).practice);}catch(error){if(id){try{take((await bridge.call("practice/stop",{id})).practice);}catch{}}await stopEngine(id).catch(()=>{});throw error;}}
@@ -65,9 +66,9 @@
         controls();
     }
     function draw(now){
-        if(stopped)return;requestAnimationFrame(draw);if(page.hidden||document.hidden||!ctx||now-lastPaint<(motion.matches?50:1000/60))return;lastPaint=now;
+        if(stopped)return;requestAnimationFrame(draw);if(page.hidden||document.hidden||!ctx||now-lastPaint<((motion.matches||document.documentElement.dataset.gtsReduced==="true")?50:1000/60))return;lastPaint=now;
         const plan=session?.plan||preview;if(!plan)return;const opts=plan.rhythm,bar=opts.beats*4/opts.unit;
-        const q=active()?Math.max(0,session.rhythm.quarter+(motion.matches||session.rhythm.phase!=="playing"?0:Math.min(.12,(now-lastUpdate)/1000)*opts.bpm/60)):0;
+        const q=active()?Math.max(0,session.rhythm.quarter+((motion.matches||document.documentElement.dataset.gtsReduced==="true")||session.rhythm.phase!=="playing"?0:Math.min(.12,(now-lastUpdate)/1000)*opts.bpm/60)):0;
         const barIndex=Math.min(opts.bars-1,Math.floor(q/bar)),cells=plan.steps.filter(s=>s.bar===barIndex+1),left=60,width=880;
         const gradient=ctx.createLinearGradient(0,0,1000,310);gradient.addColorStop(0,"#183a42");gradient.addColorStop(1,"#101d33");ctx.fillStyle=gradient;ctx.fillRect(0,0,1000,310);
         ctx.strokeStyle="#53828a";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(left,170);ctx.lineTo(left+width,170);ctx.stroke();
@@ -91,7 +92,7 @@
     $("rhythm-bpm").addEventListener("click",()=>{if(bridge.onScreenKeyboard())void run(async()=>{const value=await bridge.call("keyboard",{label:"Rhythm quarter-note BPM",value:$("rhythm-bpm").value,layout:"numeric"});if(value.value!==null)await save({bpm:Number(value.value)});});});
     $("rhythm-edit").addEventListener("click",()=>pages.go("lab"));$("rhythm-records").addEventListener("click",()=>pages.showProgress("rhythm"));$("rhythm-start").addEventListener("click",()=>run(start));$("rhythm-stop").addEventListener("click",()=>run(finish));$("rhythm-restore").addEventListener("click",()=>run(()=>stopEngine()));$("rhythm-refresh").addEventListener("click",()=>run(refreshStats));
     window.addEventListener("pigts:page",event=>{if(!catalog)return;if(event.detail.page==="rhythm")void refreshPreview();if(event.detail.page==="progress")void refreshStats().catch(error=>message(error.message));});
-    window.addEventListener("pigts:state",event=>{const was=!!snapshot?.practice?.active;snapshot=event.detail;if(!catalog)return;if(boot&&boot!==snapshot.bootId){session=null;void stopEngine().catch(()=>{});}boot=snapshot.bootId;
+    window.addEventListener("pigts:state",event=>{const was=!!snapshot?.practice?.active;snapshot=event.detail;if(!catalog)return;if(boot&&boot!==snapshot.bootId){sequence=0;session=null;void stopEngine().catch(()=>{});}boot=snapshot.bootId;
         if(profile!==snapshot.activeProfile){profile=snapshot.activeProfile;session=null;options=snapshot.rhythmSettings||catalog.defaults;fill();void refreshPreview();void refreshStats().catch(error=>message(error.message));}
         else if(!busy&&!active()&&snapshot.rhythmSettings&&JSON.stringify(snapshot.rhythmSettings)!==JSON.stringify(options)){options=snapshot.rhythmSettings;fill();void refreshPreview();}
         take(snapshot.practice);if(was&&!snapshot.practice?.active&&pages.current()==="rhythm")void refreshPreview();controls();if(snapshot.practiceSaveError)message(snapshot.practiceSaveError);});

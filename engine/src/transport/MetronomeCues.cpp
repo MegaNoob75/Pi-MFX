@@ -29,7 +29,7 @@ bool MetronomeCues::command(const Json& payload,std::string& error) {
     if(!cues.isArray()||cues.size()>192) {error="musical cues support at most 192 events";return false;}
     for(size_t i=0;i<cues.size();++i) {
         const auto& value=cues.at(i);const int voice=value["voice"].asInt(-1);
-        Cue cue;cue.beat=value["quarter"].asDouble(-1);cue.frequency=value["frequency"].asFloat(1320);cue.gain=value["gain"].asFloat(.12f);cue.seconds=value["seconds"].asFloat(.03f);
+        Cue cue;cue.beat=value["quarter"].asDouble(-1);cue.frequency=value["frequency"].asFloat(1320);cue.gain=value["gain"].asFloat(.12f);cue.seconds=value["seconds"].asFloat(value["duration"].asFloat(.03f));
         if(voice<0||voice>2||next.count[voice]>=64||!std::isfinite(cue.beat)||!std::isfinite(cue.frequency)||!std::isfinite(cue.gain)||!std::isfinite(cue.seconds)||cue.beat<0||cue.beat>=next.cycle||cue.frequency<30||cue.frequency>2500||cue.gain<0||cue.gain>.25f||cue.seconds<.005f||cue.seconds>.5f) {
             error="invalid musical cue event";return false;
         }

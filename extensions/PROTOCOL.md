@@ -11,8 +11,24 @@ The C++ adapter launches `host.py` using `posix_spawn`, with stdin/stdout JSON
 lines. No shell or privileged helper is involved. Requests are serialized on the
 API work thread, not the socket or audio threads. A request has `action` and
 `payload`; a reply has `ok`, `result`, optional `error`, and `audioSocket`.
-The adapter bounds messages to 12 MiB and waits at most 12 seconds. The host
-bounds service requests to 1 MiB and two seconds. stderr goes to the journal.
+The adapter bounds messages to 12 MiB. Its deadlines are 120 seconds for package
+changes, 30 seconds for worker lifecycle changes, 25 seconds for repertoire and
+backup service commands, and 12 seconds otherwise. The host bounds service
+requests to 1 MiB, with deadlines of eight seconds for hello, 20 seconds for
+repertoire, 15 seconds for backup and two seconds otherwise. stderr goes to the
+journal. These control deadlines do not change audio buffers or cue timing.
+
+The browser serializes service requests through a bounded queue of 64 waiting
+requests; timeouts begin on dispatch. The interactive host keyboard bypasses
+that queue. Player-scoped commands can include `expectedProfile`; the service
+rejects the request if the active player changed while it was waiting. Full
+state responses include a monotonically increasing `snapshotSequence` scoped
+to `bootId`, allowing the client to reject stale snapshots. Live audio/session
+datagrams retain their independent sequence and omit large import reports.
+
+On EOF or SIGTERM the service interrupts its session and saves completed work
+before closing the detector. The helper allows three seconds for graceful exit;
+storage failures are reported in the journal, rather than silently claiming a save.
 
 Authenticated endpoints: POST `/api/extensions/<action>` with actions `status`,
 `install-bundled`, `install`, `enable`, `disable`, `start`, `stop`, `rollback`,
@@ -64,6 +80,20 @@ visible response under 50 ms where practical; stable normal-range notes under
 Low notes/chords need longer observation windows. These are targets, not results.
 
 ## UI bridge
+
+`host/info` also returns `themes: [{id, colors}]` from the host's built-in and
+validated custom theme catalog. This is a read-only palette export. The extension
+persists `{theme: string}` through `appearance/settings` in its private
+`appearance.json`; empty string selects original colours. Full state includes
+`appearance`. No Pi-MFX UI setting is changed, and training marker colours retain
+their musical meanings. A missing theme falls back to original colours with a
+visible notice. Appearance is shared across players on this Pi, outside backups.
+
+Lab previews include `neck` (all frets for the selected strings) and `positions`
+(pitch-derived position cells). `lab.scalePosition` selects an anchor-fret ID;
+empty string means all positions. Tuning/key/scale/capo changes clear a stale
+selection. Core scale, sequence and recall planning restricts candidate positions
+to the selected cells. Physical string/finger verification is not implied.
 
 The host serves installed text assets via authenticated GET
 `/api/extensions/asset?path=web/index.html` (also CSS/JS/SVG/JSON). Assets have a
@@ -345,6 +375,9 @@ replacement for gap clicks. Detailed/lifetime records use `rhythmSessions` and
 Positions are quarter-note units at engine BPM. Before `startQuarter`, the normal
 meter click supplies count-in. Between start/end, the cyclic program replaces it;
 an empty part of the cycle is silent. After end it is silent until cleared.
+`seconds` is the canonical cue-length field. The engine also accepts `duration`
+from older extension packages when `seconds` is absent.
+
 There are three independent monophonic tone lanes, at most 64 events each/192
 total; simultaneous same-lane events are rejected. Start/end/cycle/frequency/gain/
 duration are finite and bounded. Control threads sort/validate and enqueue a fixed
@@ -423,3 +456,240 @@ JS/license/notice files to web assets and verifies its upstream SHA-256. Require
 components and licenses are checked against manifest capabilities. No external
 service, fonts, SoundFonts or commercial study/song/game assets are included.
 Phase 7/8 add no native detector ABI or monitoring-buffer changes.
+
+## Guided learning and accessibility
+
+`appearance/settings` also accepts `overlayOpacity` (integer 10–65 percent,
+default 32), `noteSize` (integer 12–24), boolean `contrast`, `colourBlind` and
+`reducedMotion`, and `density` (`guided` or `compact`). Changes merge into the
+previous device preferences and save atomically before taking effect. The
+overlay slider previews locally before committing on release.
+
+The `learning-tools-v1` capability requires `learning.py` and `web/learning.js`.
+`learning/catalog` returns original pathways, the current player's reviewed
+steps/favourites, the last saved exercise and up to three playable trouble notes.
+`learning/favorite {page,name}`, `learning/remove {id}` and
+`learning/reviewed {id,reviewed}` persist bounded per-player preferences.
+`learning/apply` accepts a `{path,step}`, `{favorite}` or `{resume:true}` and
+restores exercise settings without starting it; `stage:"game"` on a path step
+chooses an appropriate beginner arcade game. `learning/drill` starts a wait-mode
+exact-pitch core session for repeated trouble notes. All mutations guard active
+training/setup and player ownership; reviewed steps are self-reported, not scores.
+Favourites retain musical settings, not engine media or audio recordings.
+Large favourite snapshots stay out of full-state profile summaries.
+
+`host/open-recorder` only navigates to Pi-MFX's existing recorder after checking
+training/clock ownership; it does not alter projects or start capture. The A/B
+comparison UI accepts local audio files up to 128 MiB each, uses browser playback,
+pauses when hidden or training begins, and revokes object URLs when closed.
+
+## Original interactive curriculum
+
+`interactive-studies-v1` requires `studies.py`, `web/studies.js` and
+`web/training-layout.js`. `studies/catalog`, `studies/settings {settings}`,
+`studies/preview`, `studies/start` and `studies/progress` provide the library and
+its lifecycle. `studies/answer {id,index,answer}` guards the active player's
+current question. `studies/listen {id}` returns bounded model notes and temporarily
+suspends note grading during the model. Browser audio is prepared before that
+request; clocked models use existing engine cues and `rhythm/arm`.
+
+Settings contain a listed lesson, variant (`guided`, `listen`, `theory`,
+`challenge`), mode (`practice`, `game`), BPM 30–160, repetitions 1–4 and a bounded
+seed. Timed studies reject requests above 16 bars; all studies cap at 256 cells.
+Full plans carry study metadata; compact live state carries the current question,
+quiz counts and points without leaking an answer into the visible question UI.
+
+Study sessions use kind `studies` and the shared Practice playing screen.
+`studiesSessions`/`studiesTotals` and `studyGameSessions`/`studyGameTotals` retain
+separate results. Backups, review, CSV, last-exercise and favourites include them.
+`appearance/settings` also accepts boolean `focusOnStart`, default true. This
+only changes extension UI layout and never adjusts audio buffer sizes.
+
+### Guided lesson return points
+
+`learning/guidance` returns the current player's musical-setup key, saved section/
+stage and recent guided runs. `learning/checkpoint` saves navigation only (up to
+12 setups per player); it does not award mastery. `learning/guided` starts an
+ordinary graded practice session for chunk, route, recall or connected crossing.
+Optional `profile` must match the active player. Checkpoint and start commands
+require idle training/setup. Results carry guided metadata and remain in ordinary
+practice history. Both host command allowlists include these commands.
+
+## Experimental original chord identification (current detector ABI 4)
+
+The `chord-identity-v1` capability requires `chords.py` and `detector.py`.
+Update the installed extension and its independent native detector together.
+The host audio wire protocol is unchanged. ABI 2 appends a spectral frame,
+window duration and 84 note energies (MIDI 12–95) to `GtsReading`.
+An ABI mismatch fails explicitly instead of reading an incompatible structure.
+
+`detection.chord.identification` reports `status` (`unclear`, `candidate`,
+`identified`, `ambiguous`), `stable`, `name`, `alternatives`, `pitchClasses`,
+estimated `notes`, `reason` and `positionInferred`. Evidence is an internal
+measure, not a calibrated probability. Names are chosen independently of the
+expected chord. Stable evidence requires three distinct recent spectra; silence,
+clipping and stale frames reset it. Re-strumming does not restart spectral
+confirmation. Exercises require a complete window after target entry and its
+first fresh attack, so old evidence cannot award the next target.
+Equivalent pitch sets retain multiple names. Exact string/fret voicings, missing
+octave doublings and bass inversions are not verified.
+
+The original Hann/Goertzel front end runs only in enabled chord/training modes,
+at at most 12 spectral updates per second, in the extension worker. It uses a
+360 ms window (520 ms for configured minimum pitch below 55 Hz), plus stability
+and exercise hold time. This affects recognition response, not the audio output
+buffer. CPU and recognition timing still require Pi measurements.
+
+Harmony strummed exercises and Chord Switch require stable matching pitch
+classes, a fresh settled attack and a hold. Expected chroma coverage alone cannot
+award a hit. Unclear results remain neutral; individual-note verification remains
+available. Live chord finder highlights compatible pitch-class positions, never
+claims the physical strings were detected. No new third-party DSP/model is used.
+
+Target verification is distinct from free chord naming. `identification.resolved`
+and `tonesStable` describe three fresh, consistent spectra of distinct tones,
+even when no dictionary name exists. `chords.verify` compares those measured
+classes with the requested chart and reports `match`, `different` or `listening`,
+plus expected/heard/missing/extra classes. It never fills missing evidence from
+the target. Equivalent names are irrelevant to acceptance. Harmony, Chord Switch
+and repertoire wait-mode strums share this verifier; timed repertoire strums
+remain unsupported. `harmony.chordCheck` exposes this comparison for training UI.
+The detector's standalone `chord.match` uses the same verifier with expectedChord.
+This change does not alter the native ABI, spectral windows or audio buffers.
+
+## Guided guitar examples (current detector ABI 4)
+
+`instrument-calibration-v1` requires `instrument.py` and `web/instrument.js`.
+ABI 3 appends `timbreFrame` and eight normalized harmonic amplitudes to
+`GtsReading`. The independent detector computes these at most 20 times/second
+after a valid pitch analysis. No new engine audio route or output buffer is used.
+ABI 4 adds `timbreEnabled` to GtsConfig so optional fingerprints run only when
+needed. Update the extension and native detector together; older ABIs are rejected
+explicitly. The ordinary pitch-analysis algorithm is unchanged.
+
+`instrument/start {mode:"strings"|"chords"|"both",training:"add"|"replace"}` requires a player, live
+native input and idle training/setup. It uses current Lab tuning/capo. The string
+sequence covers open, fifth and twelfth frets where playable; single strings per
+course are required. Standard tuning uses simple C, Am, G and D shapes, transposed
+by capo. Altered tunings use generated playable progression voicings.
+Start arms capture automatically. `instrument/pause {id}` pauses and
+`instrument/capture {id}` resumes without losing partial samples. Four distinct attacks with
+the requested pitch/chord and fresh post-attack features are required. Three
+examples train; one is held out. Targets advance automatically through a two-second transition and at least
+200 ms of muted input; a fresh attack after that boundary is required. Raw
+recordings are never saved. Reference playback is available while paused and
+blocks resuming until it finishes.
+
+`instrument/save {id}` atomically saves per-player bounded feature examples,
+held-out-derived string separation thresholds and a chord evidence threshold
+limited to 0.04–0.12 of the spectral peak. Chord captures first require the actual
+target classes at the 0.04 floor; expected tones are never fabricated. Saving
+strings-only/chords-only in add mode retains the other compatible examples.
+Add mode merges previous training with new examples. Repeated runs cycle through
+other fret positions and chord shapes. Replace mode starts a fresh guitar model
+and leaves the previous one intact until Save. The model retains up to six
+distinct examples per labelled target, up to 1,800 note and 256 chord examples,
+plus 128 separate held-out checks. Duplicate and redundant examples are compacted
+so training can continue without unbounded memory/CPU growth. String comparison
+uses nearby-pitch nearest examples; no unlabelled gameplay guesses become labels.
+`instrumentSummary` provides run counts and fret coverage without large models.
+`instrument/cancel {id}` restores previous detection configuration and keeps
+saved examples; changing players/training/config is blocked until it finishes.
+Input gaps, stale input and leaving/hiding setup cancel capture safely. Failed
+writes keep the old model and captured examples for retry. `instrument/enable
+{enabled}` toggles use of examples while idle. Backups validate calibration data;
+large models stay out of ordinary profile snapshots.
+
+Live `stringDetection` contains `certain:false` with `reason:"String uncertain"`,
+or a selected `string` and `fret` after three distinct fresh consistent timbre
+frames and sufficient separation from all compatible candidates. These are
+internal rejection thresholds, not a calibrated 99% probability. String labels
+come from the player during capture; the signal cannot validate those labels.
+Ambiguity, absent examples, pitch changes, clipping and stale input abstain.
+Chord input does not select an individual string. Fretboard highlighting uses a
+selected position when available, otherwise retains compatible pitch positions.
+Exercise grading remains pitch/chord based, not proof of physical fingering.
+
+Calibration applies only with matching player, tuning and reference pitch. Repeat
+after changing guitar, pickup, tone settings or input. Its held-out check describes
+recent calibration checks only; cross-guitar accuracy, CPU, responsiveness and
+real-playing rejection rates require Pi tests.
+
+## Original string-lane visuals
+
+`string-lanes-v1` requires `web/highway.js`. `appearance/settings` accepts
+`trainingVisual` (`board`, `lanes`, `both`), default `board`. Practice and Harmony
+run bars expose the view selector. Recall/quiz, free exploration and continuous
+pitch-trajectory exercises retain their existing graphics rather than revealing
+hidden answers or misrepresenting their controls. Supported arcade harmony games
+can switch between their game scene and string lanes. Scale Runner and Riff
+Highway use the lane renderer; Repertoire's existing highway view uses it too.
+
+The original canvas renderer provides perspective string lanes, fret numerals,
+distinct open markers, chord brackets, upcoming targets and a play line, with
+left-handed layout and colour-blind palette support. Timed repertoire uses the
+existing engine quarter position. Core timed practice exports `visualQuarter`
+from audio frames relative to round origin, including negative count-in quarters.
+Wait mode anchors the target at the play line. Visuals never advance an exercise,
+score notes or change detection/audio settings. All artwork is code-generated;
+no Rocksmith/Guitar Hero artwork, charts, code or audio is bundled.
+
+## Named guitar setups and responsiveness corrections
+
+`guitar-setups-v1` requires `guitars.py` and `web/guitars.js`. Each player has up
+to 16 named `guitars` and `activeGuitar`. The active settings are the persisted
+working copy; switching stashes it before loading another guitar. Setups retain
+detection, Lab tuning/capo, setup checks, example model and enabled preference.
+Existing data becomes Guitar 1 without removing progress or examples. The last
+selected guitar survives restart. Large setup snapshots stay out of normal state;
+`guitarSetups` carries summaries and `activeGuitar` identifies the selection.
+
+`guitar/create {name}` adds/selects an untrained setup, `guitar/select {id}` loads
+one, and `guitar/rename {name}` renames the selection. Training/setup or pending
+save errors block switching. Writes are atomic; a failed save retains both the
+old working settings and native configuration. Input checks/timing and models
+are isolated between guitars; player practice/game progress stays shared.
+Backups validate all nested guitar settings and identifiers. `expectedGuitar`
+joins the existing expectedProfile guard to reject queued writes after a switch.
+On startup/switch, note tracking is selected and its tuning follows the saved Lab
+tuning/capo, with the minimum pitch range extended down when required.
+
+ABI 4 adds optional native timbre control. Fingerprints are disabled without a
+compatible enabled string model or string-calibration capture. Free chord naming
+uses the base spectral threshold; calibrated sensitivity applies only to known
+exercise targets with corresponding recorded chord classes. Repeated strums no
+longer clear stable evidence. Exercise grading waits for a complete window after
+target entry/first attack, then a 100 ms hold; a high monophonic confidence score
+does not veto independently verified chord evidence. Harmonic-rich single notes
+still cannot supply multiple resolved chord tones.
+
+Lab presents stable chord results with a short 300 ms display hold, never using
+held display results for grading. Note tracking again marks all pitch-compatible
+positions independently of optional string classification. Stale input clears
+chord/string output. CPU, speed and real-guitar accuracy still require Pi checks.
+
+## Live played-note/chord feedback and decay hold
+
+`live-playing-v1` requires `web/live-reading.js`. Practice, Harmony and Repertoire
+mount a separate You played readout outside board/lane containers and collapsed
+options. It renders on incoming detection events; pitch display does not wait for
+chord stability or the stale-input refresh timer. The attack indicator changes
+even when successive attacks have the same note name. Note exercises prioritize
+the played pitch; chord exercises show stable chord tones/names. Free Practice
+enables both analyses across the instrument's open-string range. Chord mode also
+keeps single-note pitch analysis available. ABI remains 4.
+
+`detection.display` holds presentation-only `note`, `string`, `chord`, `held` and
+`fading` fields. A smoothed level envelope and hysteresis identify decay. Accepted
+string/chord labels remain when fading partials become ambiguous or resemble a
+different label. A large fading octave jump cannot replace the displayed
+fundamental; continuous smaller pitch moves remain available. Fresh attacks,
+configuration/guitar changes, input gaps and clipping reset the hold. After
+250 ms below gate it clears. Stale input clears display output separately.
+
+Raw note validity, pitch, string classifier and chord identity are unchanged by
+the display hold. Grading and calibration use raw evidence, never held labels.
+The UI marks held output as the last confirmed reading and respects explicit
+cleared fields. Lab rings and string text share the held presentation so that a
+fading accepted sound does not immediately return to String uncertain. Runtime
+response and decay behavior still require actual Pi/guitar acceptance.

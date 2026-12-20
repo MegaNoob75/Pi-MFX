@@ -13,7 +13,7 @@ class Checks:
         self.noise = None
         self.noise_result = None
 
-    def start(self, payload, config, simulated):
+    def start(self, payload, config, simulated, profile=None):
         kind = payload.get("kind", "sustain")
         if kind not in KINDS:
             raise ValueError("unsupported input check")
@@ -26,7 +26,7 @@ class Checks:
             raise ValueError("invalid pitch target")
         if type(duration) not in (int, float) or not math.isfinite(duration) or not 5 <= duration <= 60:
             raise ValueError("check duration must be 5–60 seconds")
-        self.active = {"kind": kind, "targetMidi": target, "targetCents": cents, "duration": duration,
+        self.active = {"profile":profile,"kind": kind, "targetMidi": target, "targetCents": cents, "duration": duration,
                        "simulated": simulated, "startFrame": None, "elapsed": 0, "samples": 0, "good": 0,
                        "attacks": 0, "releases": 0, "errors": [], "timing": [], "levels": [],
                        "pitchTrace": [], "matchedStrings": [], "startedWall": time.monotonic(),
@@ -125,7 +125,7 @@ class Checks:
         lower = ordered_levels[int((len(levels) - 1) * .05)] if levels else 0
         upper = ordered_levels[int((len(levels) - 1) * .95)] if levels else 0
         crossings = sum((a[1] - check["targetMidi"]) * (b[1] - check["targetMidi"]) < 0 for a, b in zip(trace, trace[1:]))
-        self.result = {"id": str(time.time_ns()), "kind": check["kind"], "completed": completed, "reason": reason,
+        self.result = {"profile":check.get("profile"),"id": str(time.time_ns()), "kind": check["kind"], "completed": completed, "reason": reason,
                        "simulated": check["simulated"], "duration": round(check["elapsed"], 2),
                        "targetMidi": check["targetMidi"], "targetCents": check["targetCents"],
                        "settings": check["settings"], "bpm": check["bpm"],

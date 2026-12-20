@@ -88,9 +88,11 @@ def validate(value):
     bounded(value)
     for p in profiles:
         if not isinstance(p,dict) or not isinstance(p.get("name"),str) or not isinstance(p.get("settings"),dict) or not isinstance(p.get("progress"),dict):raise ValueError("Invalid backed-up player")
+        progress=p["progress"]
+        if progress.get("schema",1)!=1 or not isinstance(progress.get("sessions",[]),list) or len(progress.get("sessions",[]))>500 or any(not isinstance(r,dict) or not isinstance(r.get("id"),str) for r in progress.get("sessions",[])) or not isinstance(progress.get("skills",{}),dict):raise ValueError("Invalid backed-up input-check history")
         settings=p["settings"]
         if settings.get("handedness","right") not in ("left","right"):raise ValueError("Invalid backed-up handedness")
-        for key in ("setup","coach","repertoireFingerings"):
+        for key in ("setup","coach","repertoireFingerings","learning"):
             if key in settings and not isinstance(settings[key],dict):raise ValueError("Invalid backed-up "+key)
         edits=settings.get("repertoireFingerings",{})
         if any(not isinstance(rows,dict) for rows in edits.values()) or sum(len(rows) for rows in edits.values())>2048:raise ValueError("Invalid backed-up fingerings")
@@ -102,7 +104,7 @@ def validate(value):
             if k.endswith("Sessions"):
                 for result in v:
                     if not isinstance(result,dict) or not isinstance(result.get("id"),str) or not isinstance(result.get("settings"),dict) or not isinstance(result.get("title"),str):raise ValueError("Malformed backed-up training result")
-                    extra={"rhythmSessions":"rhythmSettings","harmonySessions":"harmonySettings","repertoireSessions":"repertoire","listeningSessions":"listeningSettings"}.get(k)
+                    extra={"rhythmSessions":"rhythmSettings","harmonySessions":"harmonySettings","repertoireSessions":"repertoire","listeningSessions":"listeningSettings","studiesSessions":"study","studyGameSessions":"study"}.get(k)
                     if extra and not isinstance(result.get(extra),dict):raise ValueError("Missing backed-up exercise settings")
                     if k=="repertoireSessions" and not isinstance(result["repertoire"].get("options"),dict):raise ValueError("Missing backed-up passage settings")
                     if k=="arcadeSessions" and not isinstance(result.get("score"),(int,float)):raise ValueError("Invalid backed-up arcade score")

@@ -7,10 +7,29 @@ let onScreenKeyboard = false, keyboardPending = false;
 let editingSelect = null;
 let issued = 0, applied = 0, mutations = 0;
 let detectorConfig = {}, currentChecks = {}, lastDetection = 0, streamBoot = "", streamSequence = 0, lastEventId = 0;
-let hostSettings = {}, hostInfo = null, pitchTrace = [], attackUntil = 0, lastResultId = "";
+let hostSettings = {}, hostInfo = null, pitchTrace = [], attackUntil = 0, lastResultId = "", appearanceSignature="";
 const standalone = window.parent === window;
 const origin = window.location.origin;
-function request(command, payload = {}) {
+const requestQueue=[];
+let requestsInFlight=0;
+function request(command,payload={}) {
+    // The host keyboard waits for a person; keep service controls responsive.
+    if(command==="keyboard")return stopped?Promise.reject(Error("Pi-GTS is closed.")):sendRequest(command,payload);
+    const cleanup=["practice/stop","backup/cancel","repertoire/import/cancel"].includes(command);
+    if(state&&command!=="state"&&command!=="keyboard"&&!command.startsWith("host/")&&!command.startsWith("profile/")&&!cleanup)payload={...payload,expectedProfile:state.activeProfile,expectedGuitar:state.activeGuitar};
+    return new Promise((resolve,reject)=>{
+        if(stopped){reject(Error("Pi-GTS is closed."));return;}
+        if(requestQueue.length>=64){reject(Error("Pi-GTS is busy. Wait for the current operation to finish."));return;}
+        requestQueue.push({command,payload,resolve,reject});drainRequests();
+    });
+}
+function drainRequests(){
+    while(!stopped&&requestsInFlight<1&&requestQueue.length){
+        const job=requestQueue.shift();requestsInFlight++;
+        sendRequest(job.command,job.payload).then(job.resolve,job.reject).finally(()=>{requestsInFlight--;drainRequests();});
+    }
+}
+function sendRequest(command, payload = {}) {
     if (standalone) return fetch("/service", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({command,payload})})
         .then(async response => { const value = await response.json(); if (!response.ok) throw Error(value.error || "Service unavailable"); return value; });
     return new Promise((resolve, reject) => {
@@ -34,6 +53,7 @@ window.addEventListener("message", event => {
         if(event.sequence <= streamSequence) return;
         streamSequence=event.sequence; lastDetection=performance.now();
         renderDetection(event.detection,event.checks,event.events,event.simulated);
+        window.dispatchEvent(new CustomEvent("pigts:instrument",{detail:event.instrumentCalibration||null}));
         window.dispatchEvent(new CustomEvent("pigts:practice",{detail:{practice:event.practice,bootId:event.bootId,sequence:event.sequence}}));
         window.dispatchEvent(new CustomEvent("pigts:setup",{detail:{setup:event.setup,notice:event.setupNotice,version:event.setupVersion,bootId:event.bootId}}));
     } else if (message?.type === "pigts:nav") {
@@ -66,7 +86,9 @@ window.addEventListener("message", event => {
     }
 });
 function render(value) {
+    if(state?.bootId===value.bootId&&Number(value.snapshotSequence||0)<Number(state.snapshotSequence||0))return false;
     state = value;
+    renderAppearance();
     const audio = value.audio;
     detectorConfig=value.detectorConfig || {};
     if(!$("detector-settings").contains(document.activeElement)) fillSettings(detectorConfig);
@@ -98,14 +120,16 @@ function render(value) {
     const active = value.profiles.find(profile => profile.id === value.activeProfile);
     $("hand").disabled = $("goal").disabled = !active;
     if (active) { $("hand").value = active.settings.handedness; $("goal").value = active.settings.goal; }
+    if(value.inputCheckSaveError)$("message").textContent=value.inputCheckSaveError;
     window.dispatchEvent(new CustomEvent("pigts:state",{detail:value}));
+    return true;
 }
 async function perform(command, payload) {
     const id = ++issued, mutation = command !== "state";
     if(mutation) mutations++;
     try {
         const value = await request(command,payload);
-        if(id >= applied && (mutation || !mutations)) { applied=id; render(value); $("message").textContent = ""; }
+        if(id >= applied && (mutation || !mutations)) { applied=id; if(render(value)!==false)$("message").textContent=value.inputCheckSaveError||value.practiceSaveError||""; }
         return true;
     } catch(error) {
         if(id >= applied) { $("message").textContent = error.message; if(command === "state") $("connection").textContent = "CONNECTION LOST"; }
@@ -150,9 +174,58 @@ async function poll() {
     if(!polling && !mutations && !document.hidden) { polling=true; try { await perform("state"); } finally { polling=false; } }
 }
 const interval = setInterval(poll,standalone ? 40 : 1000);
-window.addEventListener("pagehide",() => { stopped=true; if(referenceAudio) referenceAudio.close(); clearInterval(interval); for(const entry of pending.values()) { clearTimeout(entry.timeout); entry.reject(Error("Pi-GTS closed")); } pending.clear(); });
+window.addEventListener("pagehide",() => { stopped=true; if(referenceAudio) referenceAudio.close(); clearInterval(interval); for(const entry of pending.values()) { clearTimeout(entry.timeout); entry.reject(Error("Pi-GTS closed")); } pending.clear(); for(const job of requestQueue.splice(0))job.reject(Error("Pi-GTS closed")); });
 draw(); poll();
-if(!standalone) request("host/info").then(value => { hostInfo=value; }).catch(() => {});
+if(!standalone) request("host/info").then(value => { hostInfo=value;renderAppearance(); }).catch(() => {$("gts-theme-status").textContent="Theme catalog unavailable. Reopen Pi-GTS after updating Pi-MFX.";});
+
+
+const noteColourFields=[["gts-root-colour","rootNoteColor","root","#ffffff"],["gts-scale-colour","scaleNoteColor","scale","#70bfff"],["gts-other-colour","otherNoteColor","other","#263544"],["gts-target-colour","targetNoteColor","target","#ffdf38"],["gts-detected-colour","detectedNoteColor","detected","#ff62ce"]];
+function noteInk(hex){const values=hex.slice(1).match(/../g).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4),l=values[0]*.2126+values[1]*.7152+values[2]*.0722;return (l+.05)/.05>=1.05/(l+.05)?"#000000":"#ffffff";}
+function previewNoteColours(){
+    for(const[id,key,role,fallback]of noteColourFields){const colour=/^#[a-f0-9]{6}$/i.test($(id).value)?$(id).value:fallback;document.documentElement.style.setProperty("--gts-note-"+role,colour);const chip=document.querySelector(`[data-note-role="${role}"]`);chip.style.backgroundColor=["target","detected"].includes(role)?"#142633":colour;chip.style.color=["target","detected"].includes(role)?"#ffffff":noteInk(colour);chip.style.borderColor=colour;}
+    $("gts-fret-preview").style.fontSize=($("gts-fret-size").value||18)+"px";window.dispatchEvent(new CustomEvent("pigts:appearance"));
+}
+function renderAppearance(){
+    const themes=hostInfo?.themes||[],id=state?.appearance?.theme||"",signature=JSON.stringify([themes,state?.appearance]);
+    if(signature===appearanceSignature)return;appearanceSignature=signature;
+    const select=$("gts-theme"),theme=themes.find(t=>t.id===id);
+    select.replaceChildren(new Option("Pi-GTS original",""),...themes.map(t=>new Option(t.id,t.id)));
+    if(id&&!theme)select.add(new Option(`${id} · unavailable`,id));select.value=id;
+    select.disabled=standalone||!themes.length;
+    $("gts-theme-status").textContent=standalone?"Pi-MFX themes are available when opened from the Pi-MFX menu.":id&&!theme?"This theme is unavailable. Original colours are shown; choose another theme or restore it in Pi-MFX.":"";
+    const root=document.documentElement,prefs=state?.appearance||{};
+    $("gts-opacity").value=prefs.overlayOpacity||32;$("gts-opacity-value").value=`${prefs.overlayOpacity||32}%`;
+    for(const[id,key,role,fallback]of noteColourFields)$(id).value=prefs[key]||fallback;$("gts-fret-size").value=prefs.fretNumberSize||18;previewNoteColours();
+    $("gts-preview-instrument").value=prefs.previewInstrument||"acoustic";$("gts-preview-volume").value=prefs.previewVolume??65;$("gts-preview-volume-value").value=`${prefs.previewVolume??65}%`;$("gts-preview-sustain").value=prefs.previewSustainMs||1800;
+    $("gts-note-size").value=prefs.noteSize||16;$("gts-density").value=prefs.density||"guided";
+    $("gts-contrast").checked=!!prefs.contrast;$("gts-colourblind").checked=!!prefs.colourBlind;$("gts-motion").checked=!!prefs.reducedMotion;$("gts-focus-start").checked=prefs.focusOnStart!==false;
+    root.style.setProperty("--gts-overlay-opacity",String((prefs.overlayOpacity||32)/100));
+    root.dataset.gtsContrast=String(!!prefs.contrast);root.dataset.gtsReduced=String(!!prefs.reducedMotion);root.dataset.gtsDensity=prefs.density||"guided";
+    window.dispatchEvent(new CustomEvent("pigts:appearance",{detail:prefs}));
+    if(!theme){delete root.dataset.gtsThemed;root.style.removeProperty("color-scheme");return;}
+    const c=theme.colors||{};
+    for(const[key,value]of Object.entries({background:c.background,panel:c.panel,panelAlt:c.panelAlt,text:c.text,muted:c.muted,border:c.border,accent:c.selected,buttonBg:c.selectedSurface,onAccent:c.selectedText,navigation:c.navigation,navText:c.navigationText})){
+        if(typeof value==="string"&&CSS.supports("color",value))root.style.setProperty("--gts-"+key,value);
+    }
+    const bg=typeof c.background==="string"?c.background.match(/^#([a-f0-9]{6})$/i):null;
+    root.style.colorScheme=bg&&[0,2,4].map(i=>parseInt(bg[1].slice(i,i+2),16)).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0)>150?"light":"dark";
+    root.dataset.gtsThemed="true";
+}
+$("gts-theme").addEventListener("change",async()=>{
+    const select=$("gts-theme");select.disabled=true;
+    try{await window.pigtsSetupBridge.call("appearance/settings",{theme:select.value});}
+    catch(error){appearanceSignature="";renderAppearance();$("gts-theme-status").textContent=error.message;}
+    finally{select.disabled=standalone||!hostInfo?.themes?.length;}
+});
+
+for(const[id,key]of [["gts-opacity","overlayOpacity"],["gts-note-size","noteSize"],["gts-density","density"],["gts-contrast","contrast"],["gts-colourblind","colourBlind"],["gts-motion","reducedMotion"],["gts-focus-start","focusOnStart"],["gts-fret-size","fretNumberSize"],["gts-preview-instrument","previewInstrument"],["gts-preview-volume","previewVolume"],["gts-preview-sustain","previewSustainMs"],...noteColourFields.map(([id,key])=>[id,key])]){
+    $(id).addEventListener("change",async()=>{const el=$(id);el.disabled=true;try{await window.pigtsSetupBridge.call("appearance/settings",{[key]:el.type==="checkbox"?el.checked:el.type==="range"||key==="noteSize"||key==="fretNumberSize"||key==="previewSustainMs"?Number(el.value):el.value});}catch(e){appearanceSignature="";renderAppearance();$("gts-theme-status").textContent=e.message;}finally{el.disabled=false;}});
+}
+for(const[id]of noteColourFields)$(id).addEventListener("input",previewNoteColours);
+$("gts-reset-note-colours").addEventListener("click",async()=>{const b=$("gts-reset-note-colours");b.disabled=true;try{await window.pigtsSetupBridge.call("appearance/settings",{...Object.fromEntries(noteColourFields.map(([,key,,fallback])=>[key,fallback])),fretNumberSize:18});}catch(e){$("gts-theme-status").textContent=e.message;}finally{b.disabled=false;}});
+$("gts-preview-volume").addEventListener("input",()=>{$("gts-preview-volume-value").value=$("gts-preview-volume").value+"%";});
+$("gts-preview-play").addEventListener("click",async()=>{try{referenceAudio=referenceAudio||new(window.AudioContext||window.webkitAudioContext)();await referenceAudio.resume();window.pigtsGuitarVoice.play(referenceAudio,64,referenceAudio.currentTime+.02,undefined,{...(state?.appearance||{}),previewInstrument:$("gts-preview-instrument").value,previewVolume:Number($("gts-preview-volume").value),previewSustainMs:Number($("gts-preview-sustain").value)},state?.detectorConfig?.reference||440);}catch(e){$("gts-theme-status").textContent=e.message;}});
+$("gts-opacity").addEventListener("input",()=>{const value=Number($("gts-opacity").value);$("gts-opacity-value").value=`${value}%`;document.documentElement.style.setProperty("--gts-overlay-opacity",String(value/100));window.dispatchEvent(new CustomEvent("pigts:appearance"));});
 
 function fillSettings(config) {
     for(const [id,key] of [["reference","reference"],["minimum","minimum"],["gate","gate"],["confidence-setting","confidence"],["onset-ratio","onsetRatio"],["timing-offset","timingOffsetMs"]]) {
@@ -161,6 +234,22 @@ function fillSettings(config) {
     $("detector-mode").value=config.mode || "pitch";
     $("expected-chord").value=(config.expectedChord || []).join(",");
 }
+window.pigtsChordText=identity=>{
+    const tones=(identity?.pitchClasses||[]).map(pc=>["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"][pc]).join(" · ");
+    if(identity?.status==="identified")return `Heard ${identity.name} · ${tones} · string positions are suggested`;
+    if(identity?.status==="ambiguous"&&identity?.stable)return `Possible chords: ${identity.alternatives.map(c=>c.name).join(" / ")} · these notes have multiple valid names`;
+    if(identity?.status==="candidate"||identity?.status==="ambiguous")return "Listening for a stable chord · let it ring";
+    return `${tones?"Possible tones: "+tones+" · ":""}Chord unclear · ${identity?.reason||"strum cleanly and let it ring"}`;
+};
+window.pigtsChordCheckText=check=>{
+    const names=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+    if(check?.status==="match")return "TARGET MATCHES · hold briefly";
+    if(check?.status==="different")return "NOT MATCHED YET · "+[
+        check.missing?.length?"need "+check.missing.map(pc=>names[pc]).join(" / "):"",
+        check.extra?.length?"other tones "+check.extra.map(pc=>names[pc]).join(" / "):""
+    ].filter(Boolean).join(" · ");
+    return "LISTENING FOR TARGET · strum the displayed chord and let it ring";
+};
 function renderDetection(detection, checks, events, simulated) {
     currentChecks=checks || {};
     const valid=detection.valid === true;
@@ -179,7 +268,7 @@ function renderDetection(detection, checks, events, simulated) {
     $("position-hint").textContent=valid ? "Possible positions: " + (detection.positions || []).map(position => `S${position.string}/F${position.fret}`).join(" · ") : "Positions are inferred from tuning; physical string is not verified";
     $("detection-status").textContent=detection.clipped ? "INPUT CLIPPING · reduce interface gain" : `Window ${(detection.windowMs || 0).toFixed(1)} ms · ${detection.onsetCount || 0} attacks`;
     const chord=detection.chord;
-    $("chord-result").textContent=detectorConfig.mode === "chord" && chord ? `Experimental expected chord: ${chord.match ? "pitch-class match" : "not confirmed"} · ${chord.present}/${chord.required} pitch classes · ${Math.round(chord.coverage*100)}% spectral coverage. Harmonics can cause false matches; voicing/string cleanliness is not verified.` : "Pitch tracking follows bends, slides and vibrato; finger choice and picking direction are not verified.";
+    $("chord-result").textContent=["chord","training"].includes(detectorConfig.mode) ? "Experimental · "+window.pigtsChordText(chord?.identification) : "Pitch tracking follows bends, slides and vibrato; finger choice and picking direction are not verified.";
     $("check-progress").value=active ? Math.min(1,active.elapsed/active.duration) : currentChecks.result?.completed ? 1 : 0;
     $("check-status").textContent=active ? `${active.kind} · ${active.elapsed.toFixed(1)} / ${active.duration}s · ${active.attacks} attacks${active.simulated ? " · SIMULATED" : ""}` : "Ready";
     $("check-start").disabled=!!active;
@@ -249,11 +338,7 @@ $("reference-play").addEventListener("click",async () => {
     try {
         referenceAudio=referenceAudio || new (window.AudioContext || window.webkitAudioContext)();
         await referenceAudio.resume();
-        const oscillator=referenceAudio.createOscillator(),gain=referenceAudio.createGain(),now=referenceAudio.currentTime;
-        oscillator.frequency.value=(detectorConfig.reference || 440)*2**((Number($("check-note").value)-69)/12);
-        gain.gain.setValueAtTime(0,now); gain.gain.linearRampToValueAtTime(0.08,now+0.02); gain.gain.setValueAtTime(0.08,now+0.65); gain.gain.linearRampToValueAtTime(0,now+0.8);
-        oscillator.connect(gain); gain.connect(referenceAudio.destination); oscillator.start(now); oscillator.stop(now+0.81);
-        oscillator.onended=() => { oscillator.disconnect(); gain.disconnect(); };
+        window.pigtsGuitarVoice.play(referenceAudio,Number($("check-note").value),referenceAudio.currentTime+.02,.7,state?.appearance||{},detectorConfig.reference||440);
     } catch(error) { $("message").textContent=error.message; }
 });
 document.addEventListener("click",async event => {
@@ -292,7 +377,7 @@ window.pigtsSetupBridge={
     },
     async call(command,payload={}) {
         const result=await request(command,payload);
-        if(result && Array.isArray(result.profiles)) render(result);
+        if(result && Array.isArray(result.profiles)&&render(result)===false)return {...state,...(result.route?{route:result.route}:{})};
         return result;
     },
     hearTarget(note) { $("check-note").value=note; $("reference-play").click(); }

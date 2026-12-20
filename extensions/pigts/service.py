@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import selectors
+import signal
 import socket
 import struct
 import sys
@@ -35,6 +36,10 @@ repertoire_module = load_component("repertoire")
 listening_module = load_component("listening")
 coach_module = load_component("coach")
 backup_module = load_component("backup")
+learning_module = load_component("learning")
+studies_module = load_component("studies")
+instrument_module = load_component("instrument")
+guitars_module = load_component("guitars")
 HEADER_V1 = struct.Struct("<IIQqIId")
 HEADER = struct.Struct("<IIQqIIdQII")
 LIMIT = 1024 * 1024
@@ -92,18 +97,37 @@ class Service:
         self.data.mkdir(parents=True, exist_ok=True)
         self.runtime.mkdir(parents=True, exist_ok=True)
         self.profile_file = data / "profiles.json"
+        self.appearance_file=data/"appearance.json"
+        self.appearance=learning_module.appearance({})
+        if self.appearance_file.exists():
+            try:
+                saved=json.loads(self.appearance_file.read_text(encoding="utf-8"))
+                self.appearance=learning_module.appearance(saved)
+            except (OSError,ValueError):pass
         self.store = {"schema": 1, "active": "", "profiles": []}
         if self.profile_file.exists():
             self.store = json.loads(self.profile_file.read_text(encoding="utf-8"))
             if self.store.get("schema") != 1:
                 raise ValueError("unsupported profile schema; data has not been changed")
+        for profile in self.store["profiles"]:guitars_module.ensure(profile["settings"])
         self.detector = detection_module.Detector(required=not simulated)
+        self.instrument_calibration=None
+        self.instrument_original=None
+        self.instrument_notice=""
+        self.string_tracker=instrument_module.StringTracker()
+        self.display_hold=instrument_module.DisplayHold()
+        self.display_context=None
+        self.instrument_model_key=None
+        self.instrument_model=None
         self.checks = checks_module.Checks()
         self.detector.configure(detection_module.configuration(self.active_settings()))
         self.peer = None
         self.pending_events = []
         self.stream_sequence = 0
         self.boot_id = uuid.uuid4().hex
+        self.snapshot_sequence = 0
+        self.check_save_error = ""
+        self.check_save_retry = 0
         self.last_stream = 0
         self.saved_result = None
         self.setup = None
@@ -148,18 +172,138 @@ class Service:
 
     def active_settings(self):
         profile = next((item for item in self.store["profiles"] if item["id"] == self.store["active"]), None)
-        return profile.get("settings", {}).get("detection", {}) if profile else {}
+        saved=profile.get("settings", {}).get("detection", {}) if profile else {}
+        config=detection_module.configuration({**saved,"mode":"pitch","expectedChord":[]})
+        if profile and "lab" in profile["settings"]:
+            lab=music_module.settings(profile["settings"]["lab"])
+            tuning=[course[0]+lab["capo"] for course in lab["courses"]]
+            config["tuning"]=tuning
+            config["minimum"]=max(20,min(config["minimum"],config["reference"]*2**((min(tuning)-69)/12)*.85))
+        return config
+
+    def guitar_command(self,command,payload):
+        if self.setup or self.instrument_calibration or self.checks.active or self.checks.noise or self.practice and self.practice.active:raise ValueError("Finish or cancel training/setup before switching guitars")
+        if self.practice:self.settle_practice()
+        if self.practice_error or self.check_save_error:raise ValueError(self.practice_error or self.check_save_error)
+        profile=next((p for p in self.store["profiles"] if p["id"]==self.store["active"]),None)
+        if not profile:raise ValueError("Create or select a player first")
+        before=json.loads(json.dumps(profile["settings"]))
+        switching=command=="guitar/create" or command=="guitar/select" and payload.get("id")!=profile["settings"].get("activeGuitar")
+        try:
+            settings=profile["settings"]
+            if command=="guitar/create":guitars_module.create(settings,payload.get("name"))
+            elif command=="guitar/select":guitars_module.select(settings,payload.get("id"))
+            elif command=="guitar/rename":guitars_module.rename(settings,payload.get("name"))
+            else:raise ValueError("Unknown guitar setup command")
+            config=self.active_settings() if switching else dict(self.detector.config)
+            if switching:settings["detection"]=config
+            save_json(self.profile_file,self.store)
+        except Exception:profile["settings"]=before;raise
+        if switching:
+            self.detector.configure(config);self.string_tracker.reset();self.instrument_model_key=None;self.practice=None
+            self.checks.result=None;self.checks.noise_result=None;self.pending_events.clear()
+            self.setup_notice="Guitar setup loaded. Check tuning and use the same pickup and input gain as training."
+        return self.state()
+
+    def guitar_model(self):
+        profile=next((p for p in self.store["profiles"] if p["id"]==self.store["active"]),None)
+        model=profile["settings"].get("instrument") if profile and profile["settings"].get("instrumentEnabled",True) else None
+        key=(self.store["active"],id(model),tuple(self.detector.config["tuning"]),self.detector.config["reference"])
+        if key!=self.instrument_model_key:
+            self.instrument_model_key=key;self.string_tracker.reset()
+            self.instrument_model=model if instrument_module.valid(model) and instrument_module.compatible(model,self.detector.config["tuning"],self.detector.config["reference"]) else None
+        return self.instrument_model
+
+    def cancel_instrument(self,notice="Calibration cancelled; saved examples were kept."):
+        if self.instrument_original is not None:self.detector.configure(self.instrument_original)
+        self.instrument_calibration=None;self.instrument_original=None;self.instrument_notice=notice
+        self.string_tracker.reset()
+
+    def instrument_command(self,command,payload):
+        profile=next((p for p in self.store["profiles"] if p["id"]==self.store["active"]),None)
+        if command=="instrument/enable":
+            if not profile or type(payload.get("enabled")) is not bool:raise ValueError("Select a player and choose enabled or disabled")
+            if self.instrument_calibration or self.setup or self.practice and self.practice.active or self.checks.active or self.checks.noise:raise ValueError("Finish training or setup before changing calibration")
+            previous=profile["settings"].get("instrumentEnabled",True);profile["settings"]["instrumentEnabled"]=payload["enabled"]
+            try:save_json(self.profile_file,self.store)
+            except Exception:profile["settings"]["instrumentEnabled"]=previous;raise
+            self.string_tracker.reset()
+            return self.state()
+        if command=="instrument/start":
+            if self.practice_error or self.check_save_error:raise ValueError(self.practice_error or self.check_save_error)
+            if not profile:raise ValueError("Create or select a player first")
+            if self.setup or self.checks.active or self.checks.noise or self.practice and self.practice.active:raise ValueError("Finish training or setup first")
+            if self.instrument_calibration:raise ValueError("Finish or cancel the current calibration first")
+            if self.simulated or not self.detector.context:raise ValueError("Guitar calibration needs live input and the ABI 4 detector on the Pi")
+            mode=payload.get("mode","both")
+            if mode not in ("strings","chords","both"):raise ValueError("Choose strings, chords or both")
+            training=payload.get("training","add")
+            if training not in ("add","replace"):raise ValueError("Choose add training or replace guitar examples")
+            previous=profile["settings"].get("instrument") if training=="add" else None
+            if not instrument_module.valid(previous):previous=None
+            config=self.lab_config();tuning=[c[0]+config["capo"] for c in config["courses"]]
+            if any(len(c)!=1 for c in config["courses"]):raise ValueError("String calibration currently needs one string per course; use chord practice for paired courses")
+            if previous and not instrument_module.compatible(previous,tuning,self.detector.config["reference"]):previous=None
+            chord_round=previous.get("chordRounds",1 if previous["chords"] else 0) if previous else 0
+            targets=[]
+            if mode in ("chords","both"):
+                if [c[0] for c in config["courses"]]==[40,45,50,55,59,64]:
+                    shape_sets=[
+                        [("C",0,"",[None,3,2,0,1,0]),("Am",9,"m",[None,0,2,2,1,0]),("G",7,"",[3,2,0,0,0,3]),("D",2,"",[None,None,0,2,3,2])],
+                        [("E",4,"",[0,2,2,1,0,0]),("Em",4,"m",[0,2,2,0,0,0]),("A",9,"",[None,0,2,2,2,0]),("Dm",2,"m",[None,None,0,2,3,1])],
+                        [("A7",9,"7",[None,0,2,0,2,0]),("D7",2,"7",[None,None,0,2,1,2]),("E7",4,"7",[0,2,0,1,0,0]),("G7",7,"7",[3,2,0,0,0,1])],
+                        [("Cmaj7",0,"maj7",[None,3,2,0,0,0]),("Am7",9,"m7",[None,0,2,0,1,0]),("Dsus2",2,"sus2",[None,None,0,2,3,0]),("Asus2",9,"sus2",[None,0,2,2,0,0])]]
+                    shapes=shape_sets[chord_round%len(shape_sets)]
+                    for shape,root,quality,frets in shapes:
+                        targets.append({"name":music_module.NAMES[(root+config["capo"])%12]+quality+(f" · {shape} shape above capo" if config["capo"] else ""),
+                                        "notes":[tuning[i]+f for i,f in enumerate(frets) if f is not None],
+                                        "positions":[{"string":len(tuning)-i,"fret":f} for i,f in enumerate(frets) if f is not None]})
+                else:
+                    calibration_config=music_module.settings({"strings":[],"fromFret":0,"toFret":min(12,config["frets"]-config["capo"])},config)
+                    lesson=harmony_module.plan(calibration_config,harmony_module.settings({"family":"chordChanges","verification":"strum","repeats":1,"progression":["IviIVV","IIVV","iiVI"][chord_round%3]}))
+                    for step in lesson["steps"][:4]:
+                        targets.append({"name":step["chord"],"notes":step["chordNotes"],"positions":[{"string":len(tuning)-p["string"],"fret":p["fret"]} for p in step["positions"]]})
+            if any(p["fret"]>config["frets"]-config["capo"] for t in targets for p in t["positions"]):raise ValueError("Move the capo lower to leave room for the calibration chord shapes")
+            if any(not 20<=self.detector.config["reference"]*2**((n-69)/12)<=2000 for t in targets for n in t["notes"]):raise ValueError("Calibration chords must stay inside the 20–2000 Hz detection range")
+            original=dict(self.detector.config)
+            self.detector.configure({"mode":"training","tuning":tuning,"minimum":max(20,min(200,self.detector.config["reference"]*2**((min(tuning)-69)/12)*.85)),"expectedChord":[]})
+            self.instrument_original=original
+            self.instrument_calibration=instrument_module.Walkthrough(profile["id"],tuning,self.detector.config["reference"],min(24,config["frets"]-config["capo"]),mode,targets,self.detector.config["gate"],previous)
+            if not self.instrument_calibration.targets:
+                self.cancel_instrument("No playable calibration targets in this tuning.")
+                raise ValueError("Choose a tuning within MIDI 12–95 for calibration")
+            self.instrument_calibration.arm(self.frame,self.rate or 48000)
+            self.instrument_notice="";self.expected_frame=None;self.detector.chord_threshold=.12
+        else:
+            session=self.instrument_calibration
+            if not session or payload.get("id")!=session.id or not profile or profile["id"]!=session.profile:raise ValueError("Calibration expired or the player changed; start again")
+            if command=="instrument/cancel":self.cancel_instrument()
+            elif command=="instrument/capture":session.arm(self.frame,self.rate or 48000)
+            elif command=="instrument/pause":session.pause()
+            elif command=="instrument/save":
+                if session.index!=len(session.targets):raise ValueError("Capture all examples before saving")
+                model,_=session.build()
+                if not instrument_module.valid(model):raise ValueError("The captured examples are incomplete; repeat calibration")
+                before=profile["settings"].get("instrument")
+                profile["settings"]["instrument"]=model
+                try:save_json(self.profile_file,self.store)
+                except Exception:
+                    if before is None:profile["settings"].pop("instrument",None)
+                    else:profile["settings"]["instrument"]=before
+                    raise
+                self.cancel_instrument("Guitar examples saved. Keep the same guitar, pickup, tuning and input; recalibrate when they change.")
+            else:raise ValueError("Unknown guitar calibration command")
+        return self.state()
 
     def configure(self, patch):
         config = detection_module.configuration(patch, self.detector.config)
-        self.checks.cancel("Detector settings changed; restart the check")
-        self.checks.noise = None
-        self.detector.configure(config)
-        self.pending_events.clear()
         profile = next((item for item in self.store["profiles"] if item["id"] == self.store["active"]), None)
         if profile:
-            profile["settings"]["detection"] = config
-            save_json(self.profile_file, self.store)
+            before=json.loads(json.dumps(profile["settings"]))
+            try:profile["settings"]["detection"]=config;save_json(self.profile_file,self.store)
+            except Exception:profile["settings"]=before;raise
+        self.checks.cancel("Detector settings changed; restart the check")
+        self.checks.noise=None;self.detector.configure(config);self.pending_events.clear()
         return config
 
     def lab_config(self):
@@ -181,7 +325,7 @@ class Service:
         profile = next((item for item in self.store["profiles"] if item["id"] == result["profile"]), None)
         try:
             if profile and not result["simulated"]:
-                recorder = listening_module.record if result["type"] == "listening" else repertoire_module.record if result["type"] == "repertoire" else arcade_module.record if result["type"] == "arcade" else harmony_module.record if result["type"] == "harmony" else rhythm_module.record if result["type"] == "rhythm" else practice_module.record
+                recorder = studies_module.record if result["type"]=="studies" else listening_module.record if result["type"] == "listening" else repertoire_module.record if result["type"] == "repertoire" else arcade_module.record if result["type"] == "arcade" else harmony_module.record if result["type"] == "harmony" else rhythm_module.record if result["type"] == "rhythm" else practice_module.record
                 recorder(profile["progress"], result)
                 save_json(self.profile_file, self.store)
             self.practice_saved = result["id"]
@@ -344,7 +488,7 @@ class Service:
                 lesson = music_module.plan(config, seed)
             except ValueError as exception:
                 error = str(exception)
-            return {"lab": config, "board": music_module.positions(config), "plan": lesson, "planError": error}
+            return {"lab": config, "board": music_module.positions(config), "neck":music_module.positions({**config,"fromFret":0,"toFret":config["frets"]-config["capo"],"scalePosition":""}),"positions":music_module.scale_positions(config), "plan": lesson, "planError": error}
         if command == "practice/progress":
             progress = profile["progress"] if profile else {}
             return {"totals": progress.get("practiceTotals", {}), "recent": progress.get("practiceSessions", [])[-20:],
@@ -367,15 +511,15 @@ class Service:
             if self.practice and self.practice.active:
                 raise ValueError("Stop the current practice session first")
             self.settle_practice()
-            if self.practice_error:
-                raise ValueError(self.practice_error)
+            if self.practice_error or self.check_save_error:
+                raise ValueError(self.practice_error or self.check_save_error)
             if not self.detector.context:
                 raise ValueError("Guitar-graded practice needs the native detector on the Pi. You can explore the fretboard and preview patterns here.")
             seed = music_module.integer(payload.get("seed", 0), 0, 2147483647, "Seed")
             lesson = extension_lesson if extension_lesson is not None else rhythm_module.plan(config,rhythm_options,seed) if rhythm_options is not None else harmony_module.plan(config, harmony_options, seed) if harmony_options is not None else arcade_module.plan(config, arcade_options, seed) if arcade_options is not None else music_module.plan(config, seed)
             config = lesson["settings"]
             reference = self.detector.config["reference"]
-            if "listening" in lesson or "repertoire" in lesson:
+            if "listening" in lesson or "repertoire" in lesson or "study" in lesson:
                 for cue in lesson.get("guide",{}).get("cues",[]):
                     if cue["voice"]>0:cue["frequency"]*=reference/440
                     if not 30<=cue["frequency"]<=2500:raise ValueError("Guide pitches are outside 30–2500 Hz at this tuning reference; choose a higher range or another track")
@@ -384,7 +528,7 @@ class Service:
                     raise ValueError("Some targets are outside the detector's 20–2000 Hz range. Choose another fret range or tuning.")
                 if any(not 20 <= reference * 2 ** ((note - 69) / 12) <= 2000 for note in step.get("chordNotes", []) + ([step["base"]] if "base" in step else [])):
                     raise ValueError("This voicing/trajectory reaches outside 20–2000 Hz. Change the tuning or range.")
-            session_class = (arcade_module.session_class(lesson) if arcade_options is not None else listening_module.session_class(lesson) if "listening" in lesson else repertoire_module.session_class(lesson)) if extension_lesson is not None else rhythm_module.Session if rhythm_options is not None else harmony_module.Session if harmony_options is not None else arcade_module.session_class(lesson) if arcade_options is not None else practice_module.Session
+            session_class = studies_module.session_class(lesson) if "study" in lesson else arcade_module.session_class(lesson) if arcade_options is not None else listening_module.session_class(lesson) if "listening" in lesson else repertoire_module.session_class(lesson) if "repertoire" in lesson else rhythm_module.Session if rhythm_options is not None else harmony_module.Session if harmony_options is not None else practice_module.Session
             # Plan generation may outlast the bounded analysis queue. Start from
             # the next fresh block rather than grading the preview's backlog gap.
             self.expected_frame = None
@@ -396,7 +540,8 @@ class Service:
             self.practice_restored = False
             targets = [note for step in lesson["steps"] for note in step["accepts"] + step.get("chordNotes", []) + ([step["base"]] if "base" in step else [])]
             minimum = max(20, min(200, reference * 2 ** ((min(targets) - 69) / 12) * .85))
-            self.detector.configure({"mode": "onset" if lesson.get("rhythm",{}).get("verification")=="onset" else "training" if any(step.get("targetKind") == "chord" for step in lesson["steps"]) else "pitch", "tuning": [course[0] + config["capo"] for course in config["courses"]], "minimum": minimum, "maximum": 2000})
+            if config["mode"]=="free":minimum=max(20,min(200,reference*2**((min(c[0] for c in config["courses"])+config["capo"]-69)/12)*.85))
+            self.detector.configure({"mode": "onset" if lesson.get("rhythm",{}).get("verification")=="onset" else "training" if config["mode"]=="free" or any(step.get("targetKind") == "chord" for step in lesson["steps"]) else "pitch", "tuning": [course[0] + config["capo"] for course in config["courses"]], "minimum": minimum, "maximum": 2000})
             self.pending_events.clear()
             return self.state()
         raise ValueError("Unknown Fretboard Lab or practice command")
@@ -433,18 +578,147 @@ class Service:
             return self.lab_command("practice/start",payload,extension_lesson=lesson)
         raise ValueError("Unknown listening command")
 
+    def studies_config(self):
+        profile=next((p for p in self.store["profiles"] if p["id"]==self.store["active"]),None)
+        return studies_module.settings(profile["settings"].get("studies",{}) if profile else getattr(self,"preview_studies",{}))
+
+    def studies_command(self,command,payload):
+        profile=next((p for p in self.store["profiles"] if p["id"]==self.store["active"]),None)
+        config=self.studies_config()
+        if command=="studies/catalog":return {"catalog":list(studies_module.CATALOG.values()),"settings":config,"profile":self.store["active"]}
+        if command=="studies/progress":
+            progress=profile["progress"] if profile else {};return {"profile":self.store["active"],"practice":progress.get("studiesTotals",{}),"games":progress.get("studyGameTotals",{}),"recent":sorted(progress.get("studiesSessions",[])[-20:]+progress.get("studyGameSessions",[])[-20:],key=lambda r:r["created"])[-30:],"error":self.practice_error}
+        if command in ("studies/answer","studies/listen"):
+            if not self.practice or not self.practice.active or not self.practice.plan.get("study") or self.practice.profile!=self.store["active"] or payload.get("id")!=self.practice.id:raise ValueError("This lesson has ended or changed")
+            if command=="studies/answer":
+                if not hasattr(self.practice,"answer"):raise ValueError("This lesson grades playing rather than answer choices")
+                self.practice.answer(payload.get("index"),payload.get("answer"));return self.state()
+            if self.practice.plan.get("rhythm"):raise ValueError("Clocked lessons play their model through the engine")
+            target=self.practice.target();question=target.get("question") if target else None
+            if not question or time.monotonic()<self.practice.preview_until:raise ValueError("Wait for the model to finish, or choose the next question")
+            count=self.practice.model_counts.get(target["index"],0)+1;self.practice.model_counts[target["index"]]=count
+            if count>1 or self.practice.plan["study"]["options"]["variant"]=="challenge":self.practice.hints+=1
+            self.practice.preview_until=time.monotonic()+len(question["notes"])*.42+.3
+            return {"notes":question["notes"],"seconds":len(question["notes"])*.42+.3,"id":self.practice.id}
+        if self.setup or self.checks.active or self.checks.noise or self.practice and self.practice.active:raise ValueError("Finish the current training or setup first")
+        if command=="studies/settings":
+            config=studies_module.settings(payload.get("settings",{}),config)
+            if profile:
+                previous=profile["settings"].get("studies")
+                try:profile["settings"]["studies"]=config;save_json(self.profile_file,self.store)
+                except Exception:
+                    if previous is None:profile["settings"].pop("studies",None)
+                    else:profile["settings"]["studies"]=previous
+                    raise
+            else:self.preview_studies=config
+            return {"settings":config}
+        if command=="studies/preview":return {"plan":studies_module.plan(self.lab_config(),config)}
+        if command=="studies/start":return self.lab_command("practice/start",{},extension_lesson=studies_module.plan(self.lab_config(),config))
+        raise ValueError("Unknown interactive lesson command")
+
+    def learning_command(self,command,payload):
+        profile=next((p for p in self.store["profiles"] if p["id"]==self.store["active"]),None)
+        progress=profile["progress"] if profile else {}
+        prefs=learning_module.preferences(profile["settings"].get("learning",{})) if profile else learning_module.preferences({})
+        modules={"harmony":harmony_module,"rhythm":rhythm_module,"arcade":arcade_module,"listening":listening_module,"repertoire":repertoire_module,"studies":studies_module}
+        def context(page,result=None):
+            lab=json.loads(json.dumps(result.get("settings",{}) if result else self.lab_config()))
+            lab["bpm"]=round(lab.get("bpm",80));lab["maximumBpm"]=max(lab["bpm"],lab.get("maximumBpm",180))
+            value={"lab":music_module.settings(lab)}
+            ns="studies" if page=="lessons" else "listening" if page=="improvisation" else page
+            if ns in modules:
+                source=result.get("study",{}).get("options",{}) if result and ns=="studies" else result.get("repertoire",{}).get("options",{}) if result and ns=="repertoire" else result.get(ns+"Settings",{}) if result else getattr(self,ns+"_config")()
+                value[ns]=modules[ns].settings(source)
+            return value
+        recent=max((r for ns in ("practice","harmony","rhythm","arcade","listening","repertoire","studies","studyGame") for r in progress.get(ns+"Sessions",[])),key=lambda r:r.get("created",0),default=None)
+        route=(recent.get("type","practice") if recent else "practice")
+        if route=="studies":route="lessons"
+        if recent and route=="listening" and recent.get("family") in listening_module.JAMS:route="improvisation"
+        if payload.get("profile") is not None and payload["profile"]!=self.store["active"]:raise ValueError("Player changed; reopen this lesson")
+        if command=="learning/guidance":
+            key=learning_module.guided_key(self.lab_config())
+            runs=[r for r in progress.get("practiceSessions",[]) if r.get("guided",{}).get("key")==key]
+            return {"profile":self.store["active"],"key":key,"checkpoint":prefs["guided"].get(key,{"stage":"chunk","section":0}),"runs":runs[-12:]}
+        if command=="learning/catalog":
+            return {"profile":self.store["active"],"paths":learning_module.PATHS,"preferences":prefs,"last":{"title":recent["title"],"page":route} if recent else None,"trouble":learning_module.trouble(progress,self.lab_config(),music_module.positions({**self.lab_config(),"fromFret":0,"toFret":self.lab_config()["frets"]-self.lab_config()["capo"],"scalePosition":""}))}
+        if not profile:raise ValueError("Create or choose a player in Settings first")
+        if self.setup or self.checks.active or self.checks.noise or self.practice and self.practice.active:raise ValueError("Finish the current training or setup first")
+        before=json.loads(json.dumps(profile["settings"]))
+        try:
+            if command=="learning/favorite":
+                page=payload.get("page");name=payload.get("name")
+                if page not in ("practice","harmony","rhythm","arcade","listening","improvisation","repertoire","lessons") or not isinstance(name,str) or not 1<=len(name.strip())<=80:raise ValueError("Name the current exercise (up to 80 characters)")
+                prefs["favorites"].append({"id":uuid.uuid4().hex,"name":name.strip(),"page":page,"settings":context(page)})
+            elif command=="learning/remove":prefs["favorites"]=[f for f in prefs["favorites"] if f["id"]!=payload.get("id")]
+            elif command=="learning/reviewed":
+                ident=payload.get("id")
+                if not isinstance(payload.get("reviewed"),bool):raise ValueError("Choose whether the step was reviewed")
+                prefs["done"]=[i for i in prefs["done"] if i!=ident]+([ident] if payload["reviewed"] else [])
+            elif command=="learning/apply":
+                if payload.get("resume"):
+                    if not recent:raise ValueError("Complete a live practice session before resuming an exercise")
+                    values=context(route,recent)
+                elif payload.get("favorite"):
+                    item=next((f for f in prefs["favorites"] if f["id"]==payload["favorite"]),None)
+                    if not item:raise ValueError("Favourite not found")
+                    route=item["page"];values=item["settings"]
+                else:
+                    path=learning_module.PATHS.get(payload.get("path"),{});item=next((s for s in path.get("steps",[]) if s["id"]==payload.get("step")),None)
+                    if not item:raise ValueError("Choose a learning step")
+                    route=item["page"];values={"lab":music_module.settings({"mode":"wait","click":False,"bpm":60,"duration":0,"rounds":1,"ladder":False,"scalePosition":"","connectPosition":False,**item.get("lab",{})},self.lab_config())}
+                    if "threeNpsPosition" in item:
+                        lab=values["lab"];shapes=music_module.scale_positions(lab)
+                        index=next((i for i,p in enumerate(shapes) if p["number"]==item["threeNpsPosition"]),None)
+                        if index is None:raise ValueError("This 3NPS shape does not fit the instrument; choose another position, tuning or capo in Lab")
+                        chosen=shapes[index];other=shapes[index+1] if lab["connectPosition"] and index+1<len(shapes) else None
+                        if lab["connectPosition"] and other is None:raise ValueError("This shape has no neighbouring position on the current instrument")
+                        values["lab"]=music_module.settings({"scalePosition":chosen["id"],"fromFret":chosen["fromFret"],"toFret":max(chosen["toFret"],other["toFret"] if other else 0),"strings":[]},lab)
+                    for ns in ("harmony","rhythm"):
+                        if ns in item:values[ns]=modules[ns].settings(item[ns])
+                    if payload.get("stage")=="game" and route!="settings":
+                        game="rhythmDefender" if route=="rhythm" else "chordBuilder" if route=="harmony" or item.get("lab",{}).get("family")=="formula" else "scaleRunner" if item.get("lab",{}).get("family") in ("scale","sequence","threeNps") else "noteHunt"
+                        values["arcade"]=arcade_module.settings({"game":game,"difficulty":"explorer"});route="arcade"
+                profile["settings"]["lab"]=music_module.settings(values["lab"])
+                for ns in modules:
+                    if ns in values:profile["settings"][ns]=modules[ns].settings(values[ns])
+                if route=="repertoire":profile["settings"]["repertoire"]["tuningConfirmed"]=False
+            elif command=="learning/checkpoint":
+                key=learning_module.guided_key(self.lab_config());row={"stage":payload.get("stage"),"section":payload.get("section")}
+                prefs["guided"].pop(key,None)
+                if len(prefs["guided"])>=12:prefs["guided"].pop(next(iter(prefs["guided"])))
+                prefs["guided"][key]=row
+            elif command=="learning/guided":
+                lesson=learning_module.guided_plan(self.lab_config(),payload.get("stage"),payload.get("section",0),music_module)
+                return self.lab_command("practice/start",{},extension_lesson=lesson)
+            elif command=="learning/drill":
+                config=music_module.settings({"family":"notes","mode":"wait","click":False,"duration":0,"rounds":1,"scalePosition":"","fromFret":0,"toFret":self.lab_config()["frets"]-self.lab_config()["capo"]},self.lab_config())
+                board=music_module.positions(config);rows=learning_module.trouble(progress,config,board)
+                if not rows:raise ValueError("No repeated, playable trouble notes yet. Complete a few practice runs first.")
+                lesson=music_module.plan(config);steps=[]
+                for _ in range(4):
+                    for row in rows:
+                        cell=next(c for c in board if row["midi"] in c["pitches"])
+                        steps.append({"index":len(steps),"midi":row["midi"],"accepts":[row["midi"]],"pitchClass":False,"note":music_module.note_name(row["midi"]),"prompt":"Slow retry · "+music_module.note_name(row["midi"]),"position":{"string":cell["string"],"fret":cell["fret"]},"alternatives":[],"finger":None,"root":config["root"]})
+                lesson.update(title="Your trouble-spot notes",steps=steps,id=hashlib.sha256(json.dumps(["trouble-v1",music_module.signature(config),[r["midi"] for r in rows]]).encode()).hexdigest()[:20])
+                return self.lab_command("practice/start",{},extension_lesson=lesson)
+            else:raise ValueError("Unknown learning command")
+            profile["settings"]["learning"]=learning_module.preferences(prefs)
+            save_json(self.profile_file,self.store)
+        except Exception:profile["settings"]=before;raise
+        result=self.state();result["route"]=route if command=="learning/apply" else "learn";return result
+
     def coach_command(self,command,payload):
         profile=next((p for p in self.store["profiles"] if p["id"]==self.store["active"]),None)
         progress=profile["progress"] if profile else {};prefs=profile["settings"].get("coach",{}) if profile else {}
         pathway=payload.get("pathway",prefs.get("pathway","bluesRock"));minutes=payload.get("minutes",prefs.get("minutes",15))
         if command=="coach/results":
-            return {"profile":self.store["active"],"results":[{"namespace":ns,**{k:r.get(k) for k in ("id","title","created","selfReview")}} for ns in ("practice","harmony","rhythm","repertoire","listening","arcade") for r in progress.get(ns+"Sessions",[])[-20:]]}
+            return {"profile":self.store["active"],"results":[{"namespace":ns,**{k:r.get(k) for k in ("id","title","created","selfReview")}} for ns in ("practice","harmony","rhythm","repertoire","listening","arcade","studies","studyGame") for r in progress.get(ns+"Sessions",[])[-20:]]}
         if command=="coach/plan":return {"profile":self.store["active"],"pathways":list(coach_module.PATHWAYS),"workout":coach_module.workout(progress,pathway,minutes)}
         if not profile:raise ValueError("Select a player first")
         if self.practice and self.practice.active or self.setup or self.checks.active or self.checks.noise:raise ValueError("Finish the active training/setup first")
         if command=="coach/review":
             namespace=payload.get("namespace")
-            if namespace not in ("practice","harmony","rhythm","repertoire","listening","arcade"):raise ValueError("Choose a result category")
+            if namespace not in ("practice","harmony","rhythm","repertoire","listening","arcade","studies","studyGame"):raise ValueError("Choose a result category")
             result=next((r for r in progress.get(namespace+"Sessions",[]) if r["id"]==payload.get("id")),None)
             if not result:raise ValueError("This player's retained result was not found")
             ratings=payload.get("ratings",{})
@@ -465,8 +739,13 @@ class Service:
             if command=="coach/apply":
                 item=next((r for r in workout["items"] if r["id"]==payload.get("id")),None)
                 if not item:raise ValueError("Choose a current workout item")
-                module={"harmony":harmony_module,"rhythm":rhythm_module,"listening":listening_module}[item["page"]]
-                profile["settings"][item["page"]]=module.settings({"family":item["family"]},profile["settings"].get(item["page"],{}))
+                if item["page"]=="practice":
+                    profile["settings"]["lab"]=music_module.settings({"family":"chromatic","mode":"wait","click":False,"rounds":1,"duration":0,"ladder":False},self.lab_config())
+                elif item["page"]=="arcade":
+                    profile["settings"]["arcade"]=arcade_module.settings({"game":"noteHunt","difficulty":"explorer"},self.arcade_config())
+                else:
+                    module={"harmony":harmony_module,"rhythm":rhythm_module,"listening":listening_module}[item["page"]]
+                    profile["settings"][item["page"]]=module.settings({"family":item["family"]},profile["settings"].get(item["page"],{}))
             elif command=="coach/review-due":
                 review=progress.get("listeningReview",{}).get(payload.get("id"))
                 if not review:raise ValueError("Review item no longer exists")
@@ -476,7 +755,9 @@ class Service:
             elif command!="coach/settings":raise ValueError("Unknown coach command")
             save_json(self.profile_file,self.store)
         except Exception:profile["settings"]=before;raise
-        result=self.state();result["route"]=item["page"] if command in ("coach/apply","coach/review-due") else "coach";return result
+        result=self.state();result["route"]=item["page"] if command in ("coach/apply","coach/review-due") else "coach"
+        if result["route"]=="listening" and self.listening_config()["family"] in listening_module.JAMS:result["route"]="improvisation"
+        return result
 
     def backup_command(self,command,payload):
         if command=="backup/cancel":self.backup.clear(payload.get("id"));return {"cancelled":True}
@@ -495,13 +776,17 @@ class Service:
             restored=[]
             for source in profiles:
                 item=json.loads(json.dumps(source));item["id"]=uuid.uuid4().hex;item["name"]=(item["name"]+" (restored)")[:64];settings=item["settings"]
+                item["progress"].setdefault("schema",1);item["progress"].setdefault("sessions",[]);item["progress"].setdefault("skills",{})
                 if "coach" in settings:coach_module.workout({},settings["coach"].get("pathway","bluesRock"),settings["coach"].get("minutes",15))
+                if "learning" in settings:settings["learning"]=learning_module.preferences(settings["learning"])
                 if "detection" in settings:settings["detection"]=detection_module.configuration(settings["detection"])
-                for key,module in (("lab",music_module),("harmony",harmony_module),("rhythm",rhythm_module),("arcade",arcade_module),("repertoire",repertoire_module),("listening",listening_module)):
+                if "instrument" in settings and not instrument_module.valid(settings["instrument"]):raise ValueError("Invalid guitar calibration in backup")
+                guitars_module.validate(settings,detection_module.configuration,music_module.settings,instrument_module.valid)
+                for key,module in (("studies",studies_module),("lab",music_module),("harmony",harmony_module),("rhythm",rhythm_module),("arcade",arcade_module),("repertoire",repertoire_module),("listening",listening_module)):
                     if key in settings:settings[key]=module.settings(settings[key])
                 if "repertoire" in settings:settings["repertoire"]["tuningConfirmed"]=False
                 for key,rows in item["progress"].items():
-                    if key.endswith("Sessions"):
+                    if key=="sessions" or key.endswith("Sessions"):
                         for result in rows:result["profile"]=item["id"]
                 restored.append(item)
             before=json.loads(json.dumps(self.store));existing={p.stem for p in self.repertoire.folder.glob("*.json")};added=[];before_index=json.loads(json.dumps(self.repertoire.cache))
@@ -598,9 +883,10 @@ class Service:
                 if key not in edits and len(edits)>=64:raise ValueError("Fingering storage holds 64 tracks")
                 edits.setdefault(key,{})[target["editKey"]]={"string":string,"fret":fret}
                 if sum(len(v) for v in edits.values())>2048:raise ValueError("Fingering storage holds 2048 edits per player")
+                lesson=self.repertoire_plan()
                 save_json(self.profile_file,self.store)
             except Exception:profile["settings"]=before;raise
-            return {"plan":self.repertoire_plan()}
+            return {"plan":lesson}
         if command=="repertoire/preview":return {"plan":self.repertoire_plan()}
         if command=="repertoire/start":
             if not config["tuningConfirmed"]:raise ValueError("Review the tuning/capo and confirm your guitar matches before starting")
@@ -715,7 +1001,7 @@ class Service:
             if not self.last_playing:
                 raise ValueError("Wait for the Pi-MFX click/count-in to start, then try again")
             self.checks.result = None
-            self.checks.start({"kind": "timing", "duration": 12}, self.detector.config, False)
+            self.checks.start({"kind": "timing", "duration": 12}, self.detector.config, False,walkthrough.profile)
             walkthrough.begin("timing")
         elif action == "review":
             if not walkthrough.pitch or not walkthrough.pitch.get("ok"):
@@ -740,7 +1026,9 @@ class Service:
             self.gaps += 1
             self.stop_practice("The input changed or dropped blocks; completed notes were kept")
             self.cancel_setup("The guitar input changed or dropped out. Your previous settings were kept; reconnect and run setup again.")
+            if self.instrument_calibration:self.cancel_instrument("Input dropped out; saved examples were kept. Start calibration again.")
             self.detector.reset()
+            self.display_hold.reset()
             self.checks.gap()
         if self.practice and self.practice.active and self.practice.mode == "timed" and self.last_transport_end is not None and self.last_playing and timeline != self.last_transport_end:
             self.stop_practice("The transport moved; repeat the phrase from a fresh count-in")
@@ -753,7 +1041,22 @@ class Service:
         self.last_audio = time.monotonic()
         self.input_stale = False
         self.blocks += 1
+        model=self.guitar_model() if not self.instrument_calibration else None
+        need_timbre=bool(self.instrument_calibration and self.instrument_calibration.mode in ("strings","both") or model and model["strings"] and self.detector.config["mode"] in ("pitch","training"))
+        self.detector.set_timbre(need_timbre)
+        chord_target=self.practice.target() if self.practice and self.practice.active else None
+        calibrated_chord=bool(model and chord_target and chord_target.get("targetKind")=="chord" and any({n%12 for n in r["notes"]}=={n%12 for n in chord_target["chordNotes"]} for r in model["chords"]))
+        self.detector.chord_threshold=model.get("chordThreshold",.12) if calibrated_chord else .12
         reading = self.detector.process(samples, rate, frame, timeline, bpm, playing, callback_ns)
+        reading["stringDetection"]=self.string_tracker.update(model,reading)
+        if self.detector.config["mode"]=="chord" or self.practice and self.practice.active and self.practice.target().get("targetKind")=="chord" or reading.get("chord",{}).get("identification",{}).get("tonesStable"):
+            self.string_tracker.reset();reading["stringDetection"]=self.string_tracker.latest
+        active_profile=next((p for p in self.store["profiles"] if p["id"]==self.store["active"]),None)
+        context=(self.store["active"],active_profile["settings"].get("activeGuitar") if active_profile else None,self.detector.config["mode"],tuple(self.detector.config["tuning"]),self.detector.config["reference"],self.detector.config["gate"],id(model) if model else None)
+        if context!=self.display_context:
+            self.display_context=context;self.display_hold.reset()
+        reading["display"]=self.display_hold.update(reading,self.detector.config["gate"])
+        if self.instrument_calibration:self.instrument_calibration.feed(reading,self.detector.reading,detection_module._chords)
         self.pending_events.extend(reading.get("events", []))
         self.pending_events = self.pending_events[-128:]
         self.checks.feed(reading, frame, len(samples), rate, playing)
@@ -854,7 +1157,7 @@ class Service:
     def detection_state(self):
         reading = dict(self.detector.latest)
         if time.monotonic() - self.last_audio > 0.5:
-            reading.update(valid=False, noteActive=False, confidence=0, events=[])
+            reading.update(valid=False, noteActive=False, confidence=0, rms=0, events=[],chord={"identification":{}},stringDetection={"certain":False,"reason":"String uncertain"},display={})
         return reading
 
     def stream_state(self):
@@ -864,6 +1167,7 @@ class Service:
                 "detection": self.detection_state(), "checks": self.checks.state(),
                 "setup": self.setup.state() if self.setup else None, "setupNotice": self.setup_notice,
                 "setupVersion": self.setup_version,
+                "instrumentCalibration":self.instrument_calibration.state() if self.instrument_calibration else None,"instrumentNotice":self.instrument_notice,
                 "practice": self.practice.state() if self.practice else None,
                 "events": list(self.pending_events[-16:]), "source": "simulated" if self.simulated else "live"}
 
@@ -887,6 +1191,8 @@ class Service:
     def housekeeping(self):
         self.repertoire.tick()
         self.backup.tick()
+        if self.instrument_calibration and time.monotonic()-self.instrument_calibration.last_wall>2:
+            self.cancel_instrument("Guitar input stopped; saved examples were kept. Start calibration again.")
         if self.practice:
             self.practice.tick()
             self.settle_practice()
@@ -909,26 +1215,28 @@ class Service:
             self.checks.gap()
             self.publish()
         result = self.checks.result
-        if result and result["id"] != self.saved_result:
-            profile = next((item for item in self.store["profiles"] if item["id"] == self.store["active"]), None)
+        if result and result["id"] != self.saved_result and time.monotonic()>=self.check_save_retry:
+            profile = next((item for item in self.store["profiles"] if item["id"] == (result.get("profile") or self.store["active"])), None)
             if profile and not result["simulated"]:
-                sessions = profile["progress"]["sessions"]
-                sessions.append({**result, "type": "input-check", "created": time.time()})
-                profile["progress"]["sessions"] = sessions[-500:]
-                totals = profile["progress"].setdefault("inputChecks", {"completed": 0, "interrupted": 0, "seconds": 0, "attacks": 0, "byKind": {}})
-                totals["completed" if result["completed"] else "interrupted"] += 1
-                totals["seconds"] += result["duration"]
-                totals["attacks"] += result["attacks"]
-                skill = totals["byKind"].setdefault(result["kind"], {"attempts": 0, "completed": 0, "seconds": 0, "bestInTargetPercent": 0})
-                skill["attempts"] += 1
-                skill["completed"] += int(result["completed"])
-                skill["seconds"] += result["duration"]
-                if result["completed"]:
-                    skill["bestInTargetPercent"] = max(skill["bestInTargetPercent"], result["inTargetPercent"])
-                save_json(self.profile_file, self.store)
-            self.saved_result = result["id"]
+                previous=profile["progress"]
+                progress=json.loads(json.dumps(previous))
+                sessions=progress.setdefault("sessions",[])
+                if not any(item.get("id")==result["id"] for item in sessions):
+                    sessions.append({**result,"type":"input-check","created":time.time()});progress["sessions"]=sessions[-500:]
+                    totals=progress.setdefault("inputChecks",{"completed":0,"interrupted":0,"seconds":0,"attacks":0,"byKind":{}})
+                    totals["completed" if result["completed"] else "interrupted"]+=1;totals["seconds"]+=result["duration"];totals["attacks"]+=result["attacks"]
+                    skill=totals["byKind"].setdefault(result["kind"],{"attempts":0,"completed":0,"seconds":0,"bestInTargetPercent":0})
+                    skill["attempts"]+=1;skill["completed"]+=int(result["completed"]);skill["seconds"]+=result["duration"]
+                    if result["completed"]:skill["bestInTargetPercent"]=max(skill["bestInTargetPercent"],result["inTargetPercent"])
+                profile["progress"]=progress
+                try:save_json(self.profile_file,self.store)
+                except OSError as error:
+                    profile["progress"]=previous;self.check_save_error="Couldn't save input-check progress. Check the Pi's storage: "+str(error);self.check_save_retry=time.monotonic()+1
+                    return
+            self.saved_result=result["id"];self.check_save_error="";self.check_save_retry=0
 
     def state(self):
+        self.snapshot_sequence += 1
         now = time.monotonic()
         live = self.last_audio > 0 and now - self.last_audio < 0.5
         wave = self.wave if live else []
@@ -945,26 +1253,30 @@ class Service:
                         except (ValueError, KeyError):
                             continue
             self.pack_summary = packs
-        profiles = [{"id": profile["id"], "name": profile["name"], "settings": {k:v for k,v in profile["settings"].items() if k!="repertoireFingerings"},
+        profiles = [{"id": profile["id"], "name": profile["name"], "settings": {k:v for k,v in profile["settings"].items() if k not in ("repertoireFingerings","learning","instrument","guitars")},
                      "savedChecks": len(profile.get("progress", {}).get("sessions", [])),
                      "inputCheckTotals": profile.get("progress", {}).get("inputChecks", {})} for profile in self.store["profiles"]]
         active = next((profile for profile in self.store["profiles"] if profile["id"] == self.store["active"]), None)
         recent = active.get("progress", {}).get("sessions", [])[-8:] if active else []
-        return {"phase": 8, "version": "0.8.0", "bootId": self.boot_id, "detection": self.detection_state(), "events": self.pending_events[-64:],
+        return {"phase": 8, "version": "0.8.0", "bootId": self.boot_id, "snapshotSequence": self.snapshot_sequence, "appearance":self.appearance, "detection": self.detection_state(), "events": self.pending_events[-64:],
                 "detectorConfig": self.detector.config, "checks": self.checks.state(),
                 "setup": self.setup.state() if self.setup else None, "setupNotice": self.setup_notice,
                 "setupVersion": self.setup_version,
+                "instrumentCalibration":self.instrument_calibration.state() if self.instrument_calibration else None,"instrumentNotice":self.instrument_notice,
                 "practice": self.practice.state(full=True) if self.practice else None,
                 "practiceSaveError": self.practice_error,
+                "inputCheckSaveError": self.check_save_error,
                 "lab": self.lab_config(),
                 "arcadeSettings": self.arcade_config(),
                 "harmonySettings": self.harmony_config(),
                 "rhythmSettings": self.rhythm_config(),
                 "repertoireSettings": self.repertoire_config(),
                 "listeningSettings": self.listening_config(),
+                "studiesSettings": self.studies_config(),
                 "setupOffer": not active["settings"].get("setup", {}).get("completed", False) and not active["settings"].get("setupSkipped", False) if active else not self.store.get("setupDismissed", False),
-                "diagnostics": self.detector.diagnostics(), "simulation": self.simulation, "profiles": profiles, "recentChecks": recent,
+                "instrumentSaved":bool(self.guitar_model()), "instrumentSummary":instrument_module.summary(active["settings"].get("instrument")) if active else None, "diagnostics": self.detector.diagnostics(), "simulation": self.simulation, "profiles": profiles, "recentChecks": recent,
                 "activeProfile": self.store["active"], "packs": packs,
+                "guitarSetups":guitars_module.summary(active["settings"]) if active else [],"activeGuitar":active["settings"].get("activeGuitar","") if active else "",
                 "audio": {"source": "simulated" if self.simulated else "Pi-MFX dry input",
                           "receiving": live, "sampleRate": self.rate, "frame": self.frame,
                           "timelineFrame": self.timeline, "bpm": self.bpm, "blocks": self.blocks,
@@ -973,6 +1285,24 @@ class Service:
                 "uptimeSeconds": round(now - self.started, 1)}
 
     def command(self, command, payload):
+        if not isinstance(command,str) or not isinstance(payload,dict):raise ValueError("Commands need a name and an object payload")
+        if command=="appearance/settings":
+            appearance=learning_module.appearance(payload,self.appearance);save_json(self.appearance_file,appearance);self.appearance=appearance
+            return self.state()
+        if "expectedProfile" in payload and payload["expectedProfile"]!=self.store["active"]:raise ValueError("The player changed while this request was waiting. Try again for the current player.")
+        active_profile=next((p for p in self.store["profiles"] if p["id"]==self.store["active"]),None)
+        if "expectedGuitar" in payload and payload["expectedGuitar"]!=(active_profile["settings"].get("activeGuitar") if active_profile else ""):
+            raise ValueError("The guitar changed while this request was waiting. Try again for the selected guitar.")
+        if command.startswith("instrument/"):return self.instrument_command(command,payload)
+        if self.instrument_calibration and command not in ("state","hello"):
+            raise ValueError("Finish or cancel guitar calibration first")
+        if command.startswith("guitar/"):return self.guitar_command(command,payload)
+        if command.startswith("studies/"):return self.studies_command(command,payload)
+        if command.startswith("learning/"):return self.learning_command(command,payload)
+        if command in ("practice/start","arcade/start","harmony/start","rhythm/start","repertoire/start","listening/start") and (self.setup or self.checks.active or self.checks.noise or self.practice and self.practice.active):raise ValueError("Finish the current training or setup before starting another session")
+        if self.check_save_error and command in ("check/start","calibration/start","setup/start","profile/create","profile/select"):
+            self.housekeeping()
+            if self.check_save_error:raise ValueError(self.check_save_error)
         if command.startswith("listening/"):return self.listening_command(command,payload)
         if command.startswith("coach/"):return self.coach_command(command,payload)
         if command.startswith("backup/"):return self.backup_command(command,payload)
@@ -1022,7 +1352,7 @@ class Service:
                 raise ValueError("Create/select a player first")
             if self.checks.active:
                 raise ValueError("Stop the active check first")
-            self.checks.start(payload, self.detector.config, self.simulated)
+            self.checks.start(payload, self.detector.config, self.simulated,self.store["active"])
             return self.state()
         if command == "check/stop":
             self.checks.cancel()
@@ -1064,6 +1394,8 @@ class Service:
             self.checks.cancel("Player changed")
             self.checks.noise = None
             self.housekeeping()
+            if self.check_save_error:raise ValueError(self.check_save_error)
+        previous_store=json.loads(json.dumps(self.store))
         if command == "profile/create":
             name = str(payload.get("name", "")).strip()[:64]
             if not name or len(self.store["profiles"]) >= 32:
@@ -1072,6 +1404,7 @@ class Service:
                        "progress": {"schema": 1, "sessions": [], "skills": {}}}
             self.store["profiles"].append(profile)
             self.store["active"] = profile["id"]
+            guitars_module.ensure(profile["settings"])
         elif command in ("profile/select", "profile/update"):
             profile = next((item for item in self.store["profiles"] if item["id"] == payload.get("id")), None)
             if profile is None:
@@ -1086,7 +1419,8 @@ class Service:
                     profile["settings"]["goal"] = settings["goal"]
         else:
             raise ValueError("unknown Pi-GTS command")
-        save_json(self.profile_file, self.store)
+        try:save_json(self.profile_file,self.store)
+        except Exception:self.store=previous_store;raise
         if command in ("profile/create", "profile/select"):
             self.detector.configure(detection_module.configuration(self.active_settings()))
             self.checks.result = None
@@ -1095,32 +1429,45 @@ class Service:
         return self.state()
 
     def run(self):
-        pending = b""
-        os.set_blocking(sys.stdin.fileno(), False)
-        with selectors.DefaultSelector() as poll:
-            poll.register(sys.stdin, selectors.EVENT_READ)
-            poll.register(self.socket, selectors.EVENT_READ)
-            while True:
+        pending=b"";stopping=[False]
+        previous=signal.signal(signal.SIGTERM,lambda *_:stopping.__setitem__(0,True))
+        try:
+            os.set_blocking(sys.stdin.fileno(), False)
+            with selectors.DefaultSelector() as poll:
+                poll.register(sys.stdin, selectors.EVENT_READ)
+                if self.socket is not None:poll.register(self.socket, selectors.EVENT_READ)
+                while not stopping[0]:
+                    self.housekeeping()
+                    for key, _ in poll.select(0.005 if self.simulated else 0.05):
+                        if key.fileobj is self.socket:
+                            self.receive_audio()
+                            continue
+                        chunk = os.read(sys.stdin.fileno(), 65536)
+                        if not chunk:
+                            return
+                        pending += chunk
+                        if len(pending) > LIMIT:
+                            raise ValueError("control request exceeds limit")
+                        while b"\n" in pending:
+                            line, pending = pending.split(b"\n", 1)
+                            try:
+                                request = json.loads(line)
+                                result = self.command(request["command"], request.get("payload", {}))
+                                response = {"ok": True, "result": result}
+                            except Exception as exception:
+                                response = {"ok": False, "error": str(exception)}
+                            print(json.dumps(response, separators=(",", ":"), allow_nan=False), flush=True)
+        finally:
+            try:
+                self.practice_save_retry=self.check_save_retry=0
+                self.stop_practice("Pi-GTS stopped; completed notes were kept")
+                self.checks.cancel("Pi-GTS stopped")
                 self.housekeeping()
-                for key, _ in poll.select(0.005 if self.simulated else 0.05):
-                    if key.fileobj is self.socket:
-                        self.receive_audio()
-                        continue
-                    chunk = os.read(sys.stdin.fileno(), 65536)
-                    if not chunk:
-                        return
-                    pending += chunk
-                    if len(pending) > LIMIT:
-                        raise ValueError("control request exceeds limit")
-                    while b"\n" in pending:
-                        line, pending = pending.split(b"\n", 1)
-                        try:
-                            request = json.loads(line)
-                            result = self.command(request["command"], request.get("payload", {}))
-                            response = {"ok": True, "result": result}
-                        except Exception as exception:
-                            response = {"ok": False, "error": str(exception)}
-                        print(json.dumps(response, separators=(",", ":"), allow_nan=False), flush=True)
+                if self.practice_error or self.check_save_error:print(self.practice_error or self.check_save_error,file=sys.stderr)
+            finally:
+                self.detector.close()
+                if self.socket is not None:self.socket.close()
+                signal.signal(signal.SIGTERM,previous)
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ def component(name):
     return module
 
 
-music, practice = component("music"), component("practice")
+music, practice, chords = component("music"), component("practice"), component("chords")
 QUALITIES = {"major": ("Major", [0, 4, 7]), "minor": ("Minor", [0, 3, 7]), "power": ("Power", [0, 7]),
     "diminished": ("Diminished", [0, 3, 6]), "augmented": ("Augmented", [0, 4, 8]),
     "sus2": ("Sus2", [0, 2, 7]), "sus4": ("Sus4", [0, 5, 7]), "7": ("Dominant 7", [0, 4, 7, 10]),
@@ -191,7 +191,7 @@ def plan(config, options, seed=0):
                             wanted=([3,10] if q=="m7" else [4,10] if q=="7" else [4,11]) if family=="guideTones" else [0,(8 if q=="minor" else 9) if options["doubleInterval"]=="sixths" else QUALITIES[q][1][1]]
                             pairs=[(a,b) for a in board for b in board if a["string"]!=b["string"] and a["midi"]%12==(chord_root+wanted[0])%12 and b["midi"]%12==(chord_root+wanted[1])%12 and abs(a["fret"]-b["fret"])<=4]
                             if not pairs: raise ValueError("Expand the range to include both guide/double-stop voices")
-                            cells=list(min(pairs,key=lambda pair:sum(min((abs(c["midi"]-p["midi"]) for p in previous),default=c["fret"]) for c in pair)))
+                            cells=list(min(pairs,key=lambda pair:sum(min((abs(c["midi"]-p["midi"]) for p in (previous or [])),default=c["fret"]) for c in pair)))
                         else:
                             cells=cached_voice(chord_root,q,options["position"],bass,previous,size=3 if family=="triads" else min(3,len(QUALITIES[q][1])+1) if family=="powerChords" else None,require_open=family=="openChords")
                     name=music.NAMES[chord_root]+" "+QUALITIES[q][0]
@@ -263,11 +263,13 @@ class Session(practice.Session):
         self.deadline=None; self.gate_since=None; self.base_since=None; self.last_pitch=None; self.travel=0
         self.vibrato_start=None; self.vibrato_sum=0; self.vibrato_count=0; self.last_side=0
         self.completed_voicings=0; self.units_hit={}; self.last_correct=0; self.last_custom=False
+        self.chord_check=None
 
     def _clear_attempt(self,frame):
         super()._clear_attempt(frame)
         self.deadline=self.gate_since=self.base_since=self.last_pitch=self.vibrato_start=None
         self.stage="base"; self.cycles=0; self.hold=0; self.travel=0; self.last_side=0; self.vibrato_sum=0; self.vibrato_count=0; self.cents=None
+        self.chord_check=None
 
     def _advance(self,frame):
         target=self.target()
@@ -290,7 +292,8 @@ class Session(practice.Session):
             self.elapsed=(self.frame-self.origin)/rate
             for event in reading.get("events",[]):
                 if event["kind"]=="attack" and event["frame"]>=self.entered:
-                    self.pending_attack=event; self.attacks+=1
+                    if kind!="chord" or self.pending_attack is None:self.pending_attack=event
+                    self.attacks+=1
                     if kind!="chord" and self.stage!="base": self._clear_attempt(frame); self._feedback("Reattack — lock the start pitch again","neutral")
             signal=reading.get("rms",0)>=gate and not reading.get("clipped")
             if signal: self.active_frames+=count
@@ -306,24 +309,35 @@ class Session(practice.Session):
 
     def chord_gate(self,reading,frame,signal):
         target=self.target(); chroma=reading.get("chord",{}).get("chroma",[])
-        pcs={note%12 for note in target["chordNotes"]}
+        self.chord_check=chords.verify({},target["chordNotes"])
         usable=signal and len(chroma)==12 and all(isinstance(n,(int,float)) and math.isfinite(n) and 0<=n<=1 for n in chroma)
         if not usable:
             self.gate_since=None
             if reading.get("rms",0)>=self.input_gate or reading.get("clipped"): self.slot_uncertain=True
             return
         self.slot_uncertain=True  # Inconclusive spectra are never a confident wrong voicing.
-        matches=all(chroma[pc]>=.055 for pc in pcs) and sum(chroma[pc] for pc in pcs)>=.66 and max((chroma[pc] for pc in range(12) if pc not in pcs),default=0)<=.18
-        if reading.get("valid") and reading.get("confidence",0)>.985: matches=False
+        identity=reading.get("chord",{}).get("identification") or {}
+        self.chord_check=chords.verify(identity,target["chordNotes"])
+        matches=self.chord_check["match"]
         settled=self.pending_attack is not None and self.frame-self.pending_attack["frame"]>=self.rate*.25
-        self.stage="chord evidence"; self.hold=0
+        spectral=reading.get("chord",{})
+        start=spectral.get("frame",0)-spectral.get("windowMs",0)*self.rate/1000
+        fresh=self.pending_attack is not None and spectral.get("windowMs",0)>0 and spectral.get("frame",0)<=self.frame and start>=max(self.entered,self.pending_attack["frame"])
+        matches=matches and fresh
+        if not fresh:self.chord_check.update(status="listening",match=False,reason="Waiting for fresh chord audio for this target")
+        self.stage="Checking target chord"; self.hold=0
         if matches and settled:
             if self.gate_since is None: self.gate_since=frame
-            self.hold=min(1,(self.frame-self.gate_since)/self.rate/.18)
-            if self.hold>=1: self.custom_hit("Expected pitch classes detected — check your strings yourself")
+            self.hold=min(1,(self.frame-self.gate_since)/self.rate/.10)
+            self.stage="Target matches · hold briefly"
+            if self.hold>=1: self.custom_hit("Correct chord · target tones matched")
         else:
             self.gate_since=None
-            notice="Not enough chord evidence — mute and strum again, or use individual-pitch verification"
+            missing=" · ".join(music.NAMES[pc] for pc in self.chord_check["missing"])
+            extra=" · ".join(music.NAMES[pc] for pc in self.chord_check["extra"])
+            notice=(f"Not matched yet.{(' Need '+missing+'.') if missing else ''}{(' Other tones: '+extra+'.') if extra else ''} Adjust and strum again."
+                    if self.chord_check["status"]=="different" else
+                    "Listening for the target chord · strum together and let it ring")
             if settled and self.feedback!=notice: self._feedback(notice,"neutral")
 
     def pitch_gate(self,reading,frame,signal):
@@ -383,7 +397,7 @@ class Session(practice.Session):
         if target:
             value["target"].update({key:target[key] for key in ("targetKind","positions","chord","base","amount") if key in target})
         value.update(kind="harmony",harmony={"family":self.family,"verification":self.options["verification"],"stage":self.stage,
-            "cents":self.cents,"cycles":self.cycles,"hold":self.hold,"voicings":self.completed_voicings})
+            "cents":self.cents,"cycles":self.cycles,"hold":self.hold,"voicings":self.completed_voicings,"chordCheck":self.chord_check})
         if self.result: value["result"].update({k:self.result[k] for k in ("verifiedVoicings","changesPerMinute","verification","handTechnique","review")})
         return value
 

@@ -47,12 +47,33 @@ def tuning(config,track,options):
     return config
 
 
+def strum_positions(preferred,board,edits):
+    """Bounded exact-pitch assignment: a course cannot use two frets at once."""
+    beam=[(0,[],{})]
+    for target in preferred:
+        choices=[c for c in board if target["midi"] in c["pitches"]]
+        fixed=(edits or {}).get(target["editKey"])
+        if fixed:choices=[c for c in choices if c["string"]==fixed["string"] and c["fret"]==fixed["fret"]]
+        candidates=[]
+        for cost,positions,courses in beam:
+            for cell in choices:
+                string,fret=cell["string"],cell["fret"]
+                if string in courses and courses[string]!=fret:continue
+                assigned={**courses,string:fret};frets=[f for f in assigned.values() if f]
+                if frets and max(frets)-min(frets)>5:continue
+                penalty=0 if (string,fret)==(target["string"],target["fret"]) else 1
+                candidates.append((cost+penalty+fret*.02,positions+[{**target,"string":string,"fret":fret}],assigned))
+        beam=sorted(candidates,key=lambda c:c[0])[:128]
+        if not beam:raise ValueError("This exact chord doesn't fit one fret per course in a five-fret hand span. Choose arpeggio/melody or adjust the suggested fingerings.")
+    return min(beam,key=lambda c:c[0])[1]
+
+
 def plan(score,ident,config,options,edits=None):
     options=settings(options);track=next((t for t in score["tracks"] if t["id"]==options["track"]),None)
     if track is None:raise ValueError("Choose a track before practising")
     if track["percussion"]:raise ValueError("Choose a pitched guitar or melody track; percussion is not a pitch exercise")
     config=tuning(config,track,options)
-    config=music.settings({"mode":"wait","rounds":1,"duration":0,"click":False,"ladder":False,"family":"formula","bpm":options["bpm"]},config)
+    config=music.settings({"mode":"wait","rounds":1,"duration":0,"click":False,"ladder":False,"family":"formula","bpm":options["bpm"],"maximumBpm":max(config["maximumBpm"],options["bpm"])},config)
     first,last=options["startBar"]-1,options["endBar"]
     if first>=last or last>len(score["bars"]):raise ValueError("Choose a valid start/end bar in this piece")
     indices=list(range(first,last));strategy=options["strategy"]
@@ -68,12 +89,12 @@ def plan(score,ident,config,options,edits=None):
     initial=tempo(score["bars"][first]["quarter"])
     bpm=options["bpm"] if options["tempo"]=="fixed" else initial*options["speed"]/100
     if not 30<=bpm<=240:raise ValueError("Initial practice tempo must be 30–240 BPM; adjust speed")
-    config["bpm"]=bpm
     def warp(a,b):
         if options["tempo"]=="fixed":return b-a
         cuts=[a]+[q for q in tempo_q if a<q<b]+[b]
         return sum((y-x)*initial/tempo(x) for x,y in zip(cuts,cuts[1:]))
     steps=[];cursor=0;warnings=list(score["warnings"]);used=music.positions(music.settings({"fromFret":0,"strings":[],"toFret":config["frets"]-config["capo"]},config));cue_notes=[]
+    config["bpm"]=bpm
     setup=hashlib.sha256(json.dumps([config["courses"],config["capo"],options["transpose"]]).encode()).hexdigest()[:12]
     event_positions=sorted({e["quarter"] for e in track["events"]})
     bar_positions=[x["quarter"] for x in score["bars"]]
@@ -97,6 +118,7 @@ def plan(score,ident,config,options,edits=None):
                     preferred=edit or ({"string":n["string"],"fret":n["fret"]} if "string" in n else {})
                     cell=next((c for c in candidates if c["string"]==preferred.get("string") and c["fret"]==preferred.get("fret")),min(candidates,key=lambda c:(abs(c["fret"]-5),c["fret"])))
                     positions.append({"string":cell["string"],"fret":cell["fret"],"midi":pitch,"editKey":key})
+                if len(group)>1:positions=strum_positions(positions,used,edits)
                 bar=max(0,bisect.bisect_right(bar_positions,event["quarter"])-1)+1
                 label=" + ".join(music.note_name(p) for p in pitches)
                 step={"index":len(steps),"midi":pitches[-1],"accepts":pitches,"pitchClass":False,"note":label,"prompt":f"Bar {bar} · {label}","position":positions[-1],"positions":positions,"finger":None,"root":config["root"],
@@ -120,19 +142,19 @@ def plan(score,ident,config,options,edits=None):
     if options["click"] and options["mode"]=="timed":
         # One repeating quarter click shares the guide cycle. Keeping the existing bounded cue engine unchanged.
         if math.ceil(cursor)>64:raise ValueError("Click passages support 64 quarter notes per run; select a shorter passage or turn off the click")
-        cues=[{"voice":0,"quarter":q,"frequency":1760 if q%4==0 else 1320,"gain":.1,"duration":.025} for q in range(math.ceil(cursor))]
+        cues=[{"voice":0,"quarter":q,"frequency":1760 if q%4==0 else 1320,"gain":.1,"seconds":.025} for q in range(math.ceil(cursor))]
     if options["mode"]!="timed":cue_notes=[]
     lanes=[[],[]]
     for q,p,d in sorted(cue_notes):
         if not 30<=440*2**((p-69)/12)<=2500:continue
-        lane=min(range(2),key=lambda i:lanes[i][-1]["quarter"]+lanes[i][-1]["duration"]*bpm/60 if lanes[i] else -1)
-        if lanes[lane] and q<lanes[lane][-1]["quarter"]+lanes[lane][-1]["duration"]*bpm/60:continue
-        lanes[lane].append({"voice":lane+1,"quarter":q,"frequency":440*2**((p-69)/12),"gain":.055,"duration":max(.005,d)})
+        lane=min(range(2),key=lambda i:lanes[i][-1]["quarter"]+lanes[i][-1]["seconds"]*bpm/60 if lanes[i] else -1)
+        if lanes[lane] and q<lanes[lane][-1]["quarter"]+lanes[lane][-1]["seconds"]*bpm/60:continue
+        lanes[lane].append({"voice":lane+1,"quarter":q,"frequency":440*2**((p-69)/12),"gain":.055,"seconds":max(.005,d)})
     if any(len(lane)>64 for lane in lanes):raise ValueError("Accompaniment exceeds 64 notes per voice; select a shorter passage or turn it off")
     cues+=lanes[0]+lanes[1]
     if cue_notes:warnings.append("Accompaniment is a reduced two-voice sine pitch guide; dense chords/overlaps and original instrument effects are omitted")
     if options["poly"]=="arpeggio":warnings.append("Chord notes are spread into an arpeggio practice arrangement; it is not the original chord attack rhythm")
-    meaningful={"rules":1,"piece":ident,"track":track["id"],"options":{k:v for k,v in options.items() if k not in ("view","tuningConfirmed","tuningKey")},"setup":music.signature(config),"fingerings":edits or {}}
+    meaningful={"rules":2,"piece":ident,"track":track["id"],"options":{k:v for k,v in options.items() if k not in ("view","tuningConfirmed","tuningKey")},"setup":music.signature(config),"fingerings":edits or {}}
     config["mode"]="wait";config["click"]=False
     lesson={"id":hashlib.sha256(json.dumps(meaningful,sort_keys=True).encode()).hexdigest()[:20],"title":score["title"],"instructions":METHOD_HELP[strategy]+" Review tuning before starting. Physical strings and technique are guided; imported sustain lengths are not graded.","settings":config,"steps":steps,"rootName":music.NAMES[config["root"]],"scaleName":"Repertoire","positionVerification":"pitch-only","seed":0,
         "repertoire":{"piece":ident,"track":track["id"],"options":options,"tuning":config["courses"],"capo":config["capo"],"warnings":warnings,"endQuarter":cursor,"setup":setup},
@@ -153,13 +175,15 @@ class Details:
         bar=str(self.plan["steps"][index]["bar"]);bucket=self.bar_results.setdefault(bar,{"correct":0,"wrong":0,"missed":0,"ungraded":0})
         for key in bucket:bucket[key]+=getattr(self,key)-before[key]
     def state(self,full=False):
-        value=super().state(full);value.update(kind="repertoire",repertoire=self.plan["repertoire"])
+        value=super().state(full);details=self.plan["repertoire"]
+        value.update(kind="repertoire",repertoire=details if full else {k:details[k] for k in ("piece","track","options")})
         if value.get("target"):
             step=self.target();value["target"].update({k:step[k] for k in ("positions","quarter","bar","sourceBar","techniques")})
         return value
     def finish(self,completed,reason=""):
         if not self.active:return
         super().finish(completed,reason)
+        if "rhythm" in self.plan:self.result["verification"]="attack timing only" if self.plan["rhythm"]["verification"]=="onset" else "attack timing and exact pitches"
         self.result.update(type="repertoire",family=self.plan["repertoire"]["options"]["strategy"],repertoire=self.plan["repertoire"],targetCount=len(self.plan["steps"]),byBar=self.bar_results)
 
 

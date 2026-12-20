@@ -117,11 +117,17 @@ void ApiRouter::workLoop() {
         std::function<void()> work;
         {
             std::unique_lock<std::mutex> lock(workMutex_);
-            workWake_.wait(lock, [&] { return stopping_ || !workQueue_.empty(); });
-            if (workQueue_.empty()) return;
-            work = std::move(workQueue_.front().first);
-            queuedWorkBytes_ -= workQueue_.front().second;
-            workQueue_.pop_front();
+            workWake_.wait(lock, [&] { return stopping_ || extensionViewDirty_ || !workQueue_.empty(); });
+            // Complete queued writes before closing the worker that owns them.
+            if (extensionViewDirty_ && workQueue_.empty()) {
+                extensionViewDirty_ = false;
+                work = [this] { syncExtensionView(); };
+            } else {
+                if (workQueue_.empty()) return;
+                work = std::move(workQueue_.front().first);
+                queuedWorkBytes_ -= workQueue_.front().second;
+                workQueue_.pop_front();
+            }
         }
         try { work(); }
         catch (const std::exception& exception) { logWarn(std::string("background operation: ") + exception.what()); }
@@ -444,11 +450,13 @@ void ApiRouter::handleSocketOpen(uint64_t clientId) {
 }
 
 void ApiRouter::handleSocketClose(uint64_t clientId) {
+    bool changed = false;
     {
         std::lock_guard<std::mutex> lock(extensionClientsMutex_);
-        extensionClients_.erase(clientId);
+        changed = extensionClients_.erase(clientId) != 0;
         engine_.extensions().setStreamRequested(!extensionClients_.empty());
     }
+    if (changed) scheduleExtensionView();
     {
         std::lock_guard<std::mutex> lock(stateProtocolsMutex_);
         presetSwitchClients_.erase(clientId);
@@ -473,6 +481,7 @@ void ApiRouter::handleSocketMessage(uint64_t clientId, const std::string& messag
         if (json["payload"]["enabled"].asBool()) extensionClients_.insert(clientId);
         else extensionClients_.erase(clientId);
         engine_.extensions().setStreamRequested(!extensionClients_.empty());
+        scheduleExtensionView();
         return;
     }
 
@@ -569,6 +578,11 @@ Json ApiRouter::dispatchCommand(const std::string& command, const Json& payload,
         static const std::set<std::string> actions = {"status", "install", "install-bundled", "enable", "disable", "start", "stop", "rollback", "uninstall", "service"};
         if (!actions.count(action)) { ok = false; error = "unknown extension command"; return Json(); }
         Json result = engine_.extensions().request(action, payload, error);
+        if (error.empty() && action != "service" && action != "status") {
+            bool viewing = false;
+            { std::lock_guard<std::mutex> lock(extensionClientsMutex_); viewing = !extensionClients_.empty(); }
+            if (!viewing) result = engine_.extensions().request("view", Json::object({{"active", false}}), error);
+        }
         ok = error.empty();
         return result;
     }
@@ -1072,6 +1086,7 @@ Json ApiRouter::dispatchCommand(const std::string& command, const Json& payload,
     }
 
     // --- performance -------------------------------------------------------
+    if (command == "transport/state") return engine_.transportState();
     if(command=="transport/cues") {
         ok=engine_.transportCues(payload,error);
         return engine_.transportState();
@@ -1905,3 +1920,20 @@ Json ApiRouter::communityCommand(const std::string& command, const Json& payload
 }
 
 } // namespace pimfx
+
+namespace pimfx {
+void ApiRouter::syncExtensionView() {
+    bool viewing;
+    { std::lock_guard<std::mutex> lock(extensionClientsMutex_); viewing = !extensionClients_.empty(); }
+    std::string error;
+    engine_.extensions().request("view", Json::object({{"active", viewing}}), error);
+    if (!error.empty()) logWarn("Pi-GTS view lifecycle: " + error);
+}
+}
+
+namespace pimfx {
+void ApiRouter::scheduleExtensionView() {
+    { std::lock_guard<std::mutex> lock(workMutex_); if (stopping_) return; extensionViewDirty_ = true; }
+    workWake_.notify_one();
+}
+}

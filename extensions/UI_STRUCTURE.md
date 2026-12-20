@@ -9,8 +9,34 @@ canvas/fretboard work. Leaving Arcade ends its run; practice can continue with
 Return to session / Finish session available globally. Active guided setup stays
 on Settings until completed/cancelled.
 
+Opening Pi-GTS without a route shows Start (`#home`). Its fourteen illustrated
+cards lead to the dedicated training, game, review and system pages. Subpages
+have a Start button and compact page selector. Legacy controller tab IDs remain
+hidden for compatibility; they are not a second visible navigation bar.
+
+Start also offers a beginner explanation and a C-major-pentatonic entry point.
+The shared fretboard now has All positions / numbered positions, Full neck /
+Focus / Follow target views, translucent position bands and a separate OPEN
+lane before the nut. `music.py` derives two-note-per-string pentatonic and
+three-note-per-string seven-note positions from the current tuning. Numbering
+starts with the lowest-string scale degree; these are not named CAGED shapes
+or a fingering guarantee. Selecting a position constrains scale/sequence/recall
+targets; other exercise families retain their own rules. Full neck shows context
+outside the practice range; the selected shape is emphasized. Recall hides bands.
+
+Settings includes an independent training theme. The parent exposes validated
+built-in and saved custom Pi-MFX palettes read-only; the extension applies the
+palette to its own chrome and saves the choice in its own `appearance.json`.
+It never invokes the Pi-MFX theme setter. Original colours remain available.
+Musical markers and game artwork preserve their teaching meanings. Reopen
+Pi-GTS after changing the custom-theme catalog in Pi-MFX. The appearance choice
+is a device preference, separate from player backups.
+
 | Route | Owner | Content |
 | --- | --- | --- |
+| `#home` | `pages.js`, `pages.css` | Start cards, current player, setup link and save/connection notices |
+| `#learn` | `learning.js`, `learning.py` | Guided paths, reviewed steps, favourites, last exercise, trouble-note practice and glossary |
+| `#lessons` | `studies.js`, `studies.py` | Original interactive curriculum, levels, approaches, practice/game settings |
 | `#lab` | `lab.js`, `music.py` | Shared tuning/key/scale/range, exploration, custom patterns |
 | `#practice` | `lab.js`, `practice.py` | Core note practice, options, live feedback and fretboard |
 | `#harmony` | `harmony.js`, `harmony.py` | Harmony, picking, fingerstyle and articulation pathways |
@@ -59,3 +85,27 @@ ignore another player's/session's state and stale frame/revision updates.
 UI changes here were checked statically on Windows. Actual touch navigation,
 joint browser/frame Back/Forward behavior, session recovery and graphics remain
 part of Pi acceptance; no runtime or latency guarantee follows from this layout.
+
+`learning.js` supplies short explanations beside theory controls and the local
+A/B player in Progress → Review. Progress-category changes emit `pigts:progress`
+so hidden audio stops. The recorder button only navigates to the existing recorder
+after a host-side training/clock guard; no recording or project change is issued.
+Appearance, motion, density and overlay preferences are device-wide extension
+settings; favourites and reviewed learning steps belong to individual players.
+
+`training-layout.js` runs last, wrapping existing controls in disclosures and
+moving start/finish controls and stages to the foreground. Controllers and IDs
+stay mounted. The shared fretboard supports Auto (full idle/focused playing),
+Full neck, Focus and Follow. Focus-on-start is an independent device setting;
+Escape or the visible Exit focus control restores chrome. Native disclosure
+changes emit `pigts:layout` so fretboard geometry is recalculated.
+
+### Guitar previews and fretboard appearance
+
+Appearance independently stores the Pi-GTS note palette, fret-number size and
+guitar preview instrument/volume/sustain. Browser previews share the original
+MIDI-note-driven `web/guitar-voice.js` synthesizer (acoustic, clean electric or
+reference tone); no downloaded sample bank is used. Pattern fills partition
+overlaps and use brighter contrasting colours. Note lettering automatically
+chooses black or white. Large fret numbers reserve footer space and are capped
+to available column width. Live effects and engine-clocked cues are unchanged.

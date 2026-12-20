@@ -82,6 +82,13 @@ def _canonical(value):
             events.append({"quarter":q,"duration":duration,"notes":notes,"sourceBar":integer(item.get("sourceBar",1),1,MAX_BARS,"source bar")})
             end=max(end,q+duration)
         events.sort(key=lambda e:e["quarter"])
+        grouped=[]
+        for event in events:
+            if grouped and event["quarter"]==grouped[-1]["quarter"]:
+                grouped[-1]["notes"].extend(event["notes"]);grouped[-1]["duration"]=max(grouped[-1]["duration"],event["duration"])
+                if len(grouped[-1]["notes"])>16:raise ValueError("Simultaneous events exceed 16 pitches")
+            else:grouped.append(event)
+        events=grouped
         for i,event in enumerate(events):event["id"]=str(i)
         result.append({"id":ident,"name":text(track.get("name")) or ident,"courses":tuning,"capo":integer(track.get("capo",0),0,12,"source capo"),
             "percussion":bool(track.get("percussion",False)),"program":integer(track.get("program",0),0,127,"program"),"events":events})
@@ -92,7 +99,10 @@ def _canonical(value):
             if len(bars)>=MAX_BARS:raise ValueError("Score has too many bars")
             bars.append({"quarter":number(b.get("quarter"),0,8192,"bar position"),"duration":number(b.get("duration"),1/64,128,"bar duration"),
                 "source":integer(b.get("source",len(bars)+1),1,MAX_BARS,"written bar"),"beats":integer(b.get("beats",4),1,32,"bar counts"),"unit":integer(b.get("unit",4),1,64,"bar unit")})
-        if bars[0]["quarter"]!=0 or any(bars[i]["quarter"]<=bars[i-1]["quarter"] for i in range(1,len(bars))):raise ValueError("Bar positions must increase from zero")
+        if bars[0]["quarter"]!=0 or any(abs(bars[i]["quarter"]-bars[i-1]["quarter"]-bars[i-1]["duration"])>1e-6 for i in range(1,len(bars))):raise ValueError("Bars must form a continuous timeline starting at zero")
+        if any(b["unit"] not in (1,2,4,8,16,32,64) for b in bars):raise ValueError("Unsupported bar meter unit")
+        final=bars[-1]["quarter"]+bars[-1]["duration"]
+        if any(e["quarter"]>=final for t in result for e in t["events"]):raise ValueError("The supplied bars do not cover every note onset")
     else:
         q=0;mi=0
         while q<end-1e-7:
@@ -117,6 +127,7 @@ def midi(data,name="MIDI import"):
     fmt,count,division=struct.unpack_from(">HHH",data,8)
     if fmt not in (0,1):raise ValueError("MIDI format 2 contains independent sequences; export format 0 or 1 for practice")
     if division&0x8000 or not division:raise ValueError("SMPTE MIDI timing is unsupported; export a PPQ-timed MIDI file")
+    if fmt==0 and count!=1:raise ValueError("MIDI format 0 must have exactly one source track")
     if not 1<=count<=64:raise ValueError("MIDI supports at most 64 source tracks")
     pos=8+length;tempos=[];meters=[];tracks=[];warnings=[];total_notes=0;note_ons=0
     ignored=set()
@@ -194,8 +205,11 @@ def midi(data,name="MIDI import"):
                 for (channel,pitch),queue in notes.items():
                     if channel==ch:
                         while queue:
-                            start,velocity=queue.popleft();close(ch,pitch,start,velocity,tick)
-                for pitch,start,velocity in held.pop(ch,[]):close(ch,pitch,start,velocity,tick)
+                            start,velocity=queue.popleft()
+                            if a==123 and pedal.get(ch):held.setdefault(ch,[]).append((pitch,start,velocity))
+                            else:close(ch,pitch,start,velocity,tick)
+                if a==120 or not pedal.get(ch):
+                    for pitch,start,velocity in held.pop(ch,[]):close(ch,pitch,start,velocity,tick)
             elif kind in (0xe0,0xa0,0xd0):ignored.add("Pitch bends, pressure and expressive MIDI modulation are not graded or synthesized")
             elif kind==0xb0:ignored.add("MIDI mixer/effect controllers are not reproduced; sustain pedal is retained as duration")
         pos=end
@@ -270,10 +284,10 @@ class Library:
         self.path(ident).unlink()
         if self.cache is not None:self.cache=[r for r in self.cache if r["id"]!=ident];self.save_index()
     def begin(self,payload,profile):
-        self.cancel()
         size=integer(payload.get("size"),1,FILE_LIMIT,"upload size")
         kind=payload.get("kind")
         if kind not in ("midi","gp"):raise ValueError("Choose MIDI or normalized Guitar Pro input")
+        self.cancel()
         token=uuid.uuid4().hex;path=self.runtime/("score-"+token+".upload")
         path.write_bytes(b"");self.upload={"id":token,"path":path,"kind":kind,"size":size,"offset":0,"name":text(payload.get("name"),160),"profile":profile,"updated":time.monotonic()}
         return {"id":token,"offset":0}
@@ -289,7 +303,8 @@ class Library:
         offset=integer(payload.get("offset"),0,FILE_LIMIT,"upload offset")
         if offset<upload["offset"]:
             with upload["path"].open("rb") as f:f.seek(offset);previous=f.read(len(data))
-            if previous==data and offset+len(data)<=upload["offset"]:return {"id":upload["id"],"offset":upload["offset"]}
+            if previous==data and offset+len(data)<=upload["offset"]:
+                upload["updated"]=time.monotonic();return {"id":upload["id"],"offset":upload["offset"]}
         if offset!=upload["offset"] or offset+len(data)>upload["size"]:raise ValueError("Import chunk is out of order or exceeds its declared size")
         with upload["path"].open("ab") as f:f.write(data)
         upload["offset"]+=len(data);upload["updated"]=time.monotonic()

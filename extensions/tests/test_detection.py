@@ -23,6 +23,14 @@ service_module = component("service")
 
 
 class CalibrationTests(unittest.TestCase):
+    def test_optional_timbre_is_off_by_default_and_only_reconfigures_on_change(self):
+        from unittest.mock import patch
+        d=detector.Detector(required=False)
+        self.assertFalse(d.timbre_enabled)
+        with patch.object(d,"configure",wraps=d.configure) as configure:
+            d.set_timbre(False);d.set_timbre(True);d.set_timbre(True);d.set_timbre(False)
+            self.assertEqual(configure.call_count,2)
+        d.close()
     def test_invalid_config_rejected(self):
         for patch in ({"gate": float("nan")}, {"reference": 0}, {"tuning": []}, {"mode": "unknown"}, {"timingOffsetMs": 1000}):
             with self.assertRaises(ValueError):
@@ -63,6 +71,23 @@ class CalibrationTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("PIGTS_NATIVE_LIBRARY"), "set PIGTS_NATIVE_LIBRARY to the Pi-built detector")
 class NativeIntegrationTests(unittest.TestCase):
+    def test_chord_identity_uses_audio_not_expected_answer(self):
+        detector = self.service.detector
+        for notes, wanted in (([48,52,55],"C"),([48,51,55],"Cm"),([43,47,50,53],"G7"),([48,52,55,59],"Cmaj7")):
+            with self.subTest(chord=wanted):
+                detector.configure({"mode":"chord","expectedChord":[57,60,64]})
+                for frame in range(0,48000*2,256):
+                    samples=[]
+                    for i in range(256):
+                        t=(frame+i)/48000
+                        sample=sum(.14/len(notes)*(math.sin(2*math.pi*440*2**((m-69)/12)*t)+.25*math.sin(4*math.pi*440*2**((m-69)/12)*t)) for m in notes)
+                        samples.append(sample)
+                    reading=detector.process(samples,48000,frame,frame,80,False)
+                identity=reading["chord"]["identification"]
+                self.assertEqual(identity["status"],"identified")
+                self.assertEqual(identity["name"],wanted)
+                self.assertFalse(reading["chord"]["match"])
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="pigts-detection-tests-")
         root = Path(self.temporary.name)
